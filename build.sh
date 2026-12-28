@@ -16,5 +16,5 @@ jar cf "$OUT/classes.jar" -C "$OUT/class" .
 "$TOOLS/zipalign" -f 4 "$OUT/base.apk" "$OUT/aligned.apk"
 : "${SIGNING_KEY:?Set SIGNING_KEY to the keystore path}"
 : "${SIGNING_PASS:?Set SIGNING_PASS in your local environment}"
-"$TOOLS/apksigner" sign --ks "$SIGNING_KEY" --ks-pass env:SIGNING_PASS --out build/AutoCheckin-Compat-1.9.1.apk "$OUT/aligned.apk"
-"$TOOLS/apksigner" verify --verbose --print-certs build/AutoCheckin-Compat-1.9.1.apk
+"$TOOLS/apksigner" sign --ks "$SIGNING_KEY" --ks-pass env:SIGNING_PASS --out build/AutoCheckin-Compat-1.10.0.apk "$OUT/aligned.apk"
+"$TOOLS/apksigner" verify --verbose --print-certs build/AutoCheckin-Compat-1.10.0.apk

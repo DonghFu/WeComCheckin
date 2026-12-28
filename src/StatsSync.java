@@ -156,13 +156,13 @@ final class StatsSync {
             DailyStats.Entry row=stats!=null?stats.forSlot(task.slot):null;
             if(row!=null && !row.actual.isEmpty()){
                 task.recorded=row.actual;
-                String msg="企微统计 · "+row.text()+(task.remote() || s==null?"":sleep?s.restoreScreen():s.sleepIfEnabled());
-                Schedule.result(context,task,Mail.Outcome.SUCCESS,msg);
+                Schedule.result(context,task,Mail.Outcome.SUCCESS,"企微统计 · "+row.text(),
+                    sleep || Schedule.prefs(context).getBoolean("sleepAfter",false));
             }else{
                 String reason=row==null?"统计刷新失败，"+error:"企微统计 · "+row.text();
                 Mail.Outcome outcome=row!=null && ("缺卡".equals(row.status)||"未打卡".equals(row.status))?
                     Mail.Outcome.FAILED:Mail.Outcome.UNKNOWN;
-                Schedule.result(context,task,outcome,reason+"，请核对"+(!task.remote() && sleep && s!=null?s.restoreScreen():""));
+                Schedule.result(context,task,outcome,reason+"，请核对",sleep);
             }
             return;
         }

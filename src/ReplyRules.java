@@ -5,15 +5,32 @@ final class ReplyRules {
     enum Stage { READ, VERIFY, SENT }
     enum Action { WAIT, TYPE, SEND, CONFIRMED, STOP }
 
-    static Action decide(Stage stage,boolean sameTitle,boolean incoming,boolean replyVisible,
+    static Action decide(Stage stage,boolean sameTitle,boolean authorized,boolean replyVisible,
                          String draft,String reply,boolean sendEnabled){
         if(!sameTitle || draft==null || reply.isEmpty())return Action.STOP;
         if(stage==Stage.SENT)
             return draft.isEmpty() && replyVisible?Action.CONFIRMED:Action.WAIT;
-        if(!incoming || replyVisible)return Action.STOP;
+        if(!authorized || replyVisible)return Action.STOP;
         if(stage==Stage.READ)return draft.isEmpty()?Action.TYPE:Action.STOP;
         if(!draft.equals(reply))return draft.isEmpty()?Action.WAIT:Action.STOP;
         return sendEnabled?Action.SEND:Action.WAIT;
+    }
+
+    static String finalStatus(Stage stage,boolean confirmed,String reason){
+        if(stage!=Stage.SENT)return reason;
+        return confirmed?"已看到 QQ 发出气泡":"已尝试发送，未确认气泡，请查看 QQ";
+    }
+    static boolean validTarget(String number){
+        return number!=null && number.matches("[1-9][0-9]{4,11}");
+    }
+    static boolean profileMatches(String target,String label,boolean bound){
+        return bound && validTarget(target) && label!=null &&
+            ("QQ号："+target).equals(label.trim().replace(':','：'));
+    }
+    static String scheduled(Punch run,String shift,Mail.Outcome outcome,String reason){
+        String state=outcome==Mail.Outcome.SUCCESS?"成功":outcome==Mail.Outcome.FAILED?"失败":"待确认";
+        String date=String.format(java.util.Locale.CHINA,"%1$tm月%1$td日",run.planned);
+        return message("自动打卡 · "+shift+" · "+state,date+"　"+run.details(outcome.name(),reason));
     }
 
     static String message(String cmd,String report){

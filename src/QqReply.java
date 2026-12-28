@@ -9,7 +9,7 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.List;
 
-/** One in-memory return address from the accepted notification. Never search contacts. */
+/** Commands use the incoming notification. Scheduled results use a verified QQ profile. */
 final class QqReply {
     private static final Handler main=new Handler(Looper.getMainLooper());
     private static QqReply ticket,active;
@@ -21,8 +21,11 @@ final class QqReply {
     private final Runnable poll=this::check;
     private final Runnable expire=()->{if(ticket==this)ticket=null;};
     private ReplyRules.Stage stage=ReplyRules.Stage.READ;
-    private boolean sleep,seen;
-    private long deadline;
+    private boolean sleep,seen,profileOpened,confirmed;
+    private String target,encryptedTarget;
+    private int profileWindow=-1;
+    private boolean push(){return target!=null;}
+    private long deadline,chatReady;
     private int window=-1;
     private String reply,hint="未打开指定 QQ 私聊";
     private QqReply(Context c,PendingIntent intent,String cmd,long at){
@@ -53,11 +56,77 @@ final class QqReply {
         Log.i("CheckinQQ",text);
         QqListener.prefs(c).edit().putString("qqDelivery",text).apply();
     }
+    private void report(String reason){
+        if(!push()){status(context,reason);return;}
+        Log.i("CheckinQQ","定时推送 · "+reason);
+        SharedPreferences p=QqListener.prefs(context);
+        if(session.equals(p.getString("session","")) && encryptedTarget.equals(p.getString("pushTarget","")))
+            p.edit().putString("pushStatus",String.format(java.util.Locale.CHINA,"%1$tm/%1$td %1$tT  %2$s",
+                System.currentTimeMillis(),reason)).apply();
+    }
+    static void cancelPush(){
+        if(active!=null && active.push())active.finish("定时推送已取消");
+    }
+    static boolean scheduled(Context c,Punch run,Mail.Outcome outcome,String reason,boolean restore){
+        if(run==null || run.remote() || outcome==Mail.Outcome.TEST)return false;
+        return push(c,ReplyRules.scheduled(run,Schedule.NAMES[run.slot],outcome,reason),restore,run);
+    }
+    private static Runnable testPending;
+    static void test(Context c){
+        if(testPending!=null || busy())return;
+        Context app=c.getApplicationContext();
+        SharedPreferences p=QqListener.prefs(app);
+        String binding=p.getString("pushTarget","");
+        if(binding.isEmpty())return;
+        long started=SystemClock.elapsedRealtime();
+        p.edit().putString("pushStatus","等待 8 秒后发送测试消息").apply();
+        testPending=()->{
+            testPending=null;
+            if(!binding.equals(p.getString("pushTarget","")) || !QqListener.enabled(app))return;
+            if(SystemClock.elapsedRealtime()-started>20000){
+                p.edit().putString("pushStatus","测试已超时，未发送").apply();return;
+            }
+            push(app,ReplyRules.message("定时推送测试","这是一条测试消息，未执行打卡。\n测试时间 "+Punch.clock(System.currentTimeMillis())),false,null);
+        };
+        main.postDelayed(testPending,8000);
+    }
+    private static boolean push(Context c,String message,boolean restore,Punch run){
+        SharedPreferences p=QqListener.prefs(c);
+        String encrypted=p.getString("pushTarget","");
+        if(encrypted.isEmpty() || !QqListener.enabled(c))return false;
+        QqReply q=new QqReply(c,null,null,0);
+        q.encryptedTarget=encrypted;
+        q.target="";
+        try{
+            q.target=MailStore.target(q.session,encrypted);
+            if(!ReplyRules.validTarget(q.target))throw new IllegalArgumentException();
+        }catch(Exception e){q.report("请重新绑定定时推送 QQ 号");return false;}
+        CheckService s=CheckService.live;
+        long next=Schedule.prefs(c).getLong("next",0);
+        if(s==null || s.busy() || active!=null || StatsSync.active!=null || WakeActivity.busy() ||
+            (next>0 && (run==null || next!=run.planned) && Math.abs(next-System.currentTimeMillis())<40000)){
+            q.report("无障碍未连接或有其他任务，已跳过");return false;
+        }
+        if(run!=null){
+            String key="pushed"+run.slot;
+            if(p.getLong(key,0)==run.planned)return false;
+            p.edit().putLong(key,run.planned).apply();
+        }
+        q.sleep|=restore;
+        q.reply=message;
+        q.hint="未找到指定 QQ 好友资料";
+        q.report("正在核对收件人");
+        active=q;
+        try{WakeActivity.forReply(c,q);}
+        catch(RuntimeException e){q.finish("QQ 唤醒失败");}
+        return true;
+    }
     private boolean valid(){
         SharedPreferences p=QqListener.prefs(context);
-        return QqListener.enabled(context) && p.getBoolean("reply",false) &&
-            session.equals(p.getString("session","")) && received==p.getLong("sent",0) &&
-            SystemClock.elapsedRealtime()-created<120000;
+        if(!QqListener.enabled(context) || !session.equals(p.getString("session","")) ||
+                SystemClock.elapsedRealtime()-created>=120000)return false;
+        if(push())return encryptedTarget.equals(p.getString("pushTarget",""));
+        return p.getBoolean("reply",false) && received==p.getLong("sent",0);
     }
     static boolean deliver(Context c,String cmd,long at,String report,boolean restore){
         QqReply q=ticket;
@@ -80,8 +149,17 @@ final class QqReply {
     void launch(){
         if(active!=this)return;
         if(!valid()){finish("绑定或指令已变更");return;}
-        try{open.send();}
-        catch(PendingIntent.CanceledException | RuntimeException e){finish("QQ 通知已失效");return;}
+        try{
+            if(push()){
+                android.net.Uri uri=android.net.Uri.parse("mqqapi://card/show_pslcard").buildUpon()
+                    .appendQueryParameter("src_type","internal").appendQueryParameter("version","1")
+                    .appendQueryParameter("uin",target).appendQueryParameter("card_type","person")
+                    .appendQueryParameter("source","qrcode").build();
+                CheckService.live.startActivity(new Intent(Intent.ACTION_VIEW,uri).setPackage(Query.PACKAGE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }else open.send();
+        }
+        catch(PendingIntent.CanceledException | RuntimeException e){finish(push()?"无法打开 QQ 好友资料":"QQ 通知已失效");return;}
         deadline=SystemClock.elapsedRealtime()+10000;
         main.postDelayed(poll,500);
     }
@@ -118,16 +196,49 @@ final class QqReply {
             if(SystemClock.elapsedRealtime()>deadline){finish(hint);return;}
             AccessibilityNodeInfo root=s.getRootInActiveWindow();
             if(own(root)){
-                seen=true;scan(root);
+                seen=true;
+                if(push() && !profileOpened)profile(root);
+                else scan(root);
             }else if(seen && root!=null){finish("已离开 QQ");return;}
         }catch(RuntimeException ex){finish("QQ 界面不可用");return;}
         if(active==this)main.postDelayed(poll,400);
+    }
+    private void profile(AccessibilityNodeInfo root){
+        AccessibilityNodeInfo number=one(root,"gmx"),name=one(root,"vs3");
+        if(number==null || name==null){profileWindow=-1;return;}
+        if(!ReplyRules.profileMatches(target,text(number),match(name))){
+            finish("好友号码或备注不匹配，已停止");return;
+        }
+        AccessibilityNodeInfo chat=null;
+        for(AccessibilityNodeInfo n:find(root,"qju")){
+            if(!own(n) || !n.isVisibleToUser() || !"发消息".equals(text(n)))continue;
+            if(chat!=null){finish("好友资料有多个入口，已停止");return;}
+            chat=n;
+        }
+        if(chat==null || !chat.isEnabled() || !chat.isClickable()){hint="没有可用的发消息入口";return;}
+        if(profileWindow!=root.getWindowId()){profileWindow=root.getWindowId();return;}
+        if(!number.refresh() || !name.refresh() || !ReplyRules.profileMatches(target,text(number),match(name)) ||
+            !chat.refresh() || !"发消息".equals(text(chat)) || !chat.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+            finish("未能从好友资料进入私聊");return;
+        }
+        profileOpened=true;
+        hint="未打开已核对的私聊";
+        deadline=SystemClock.elapsedRealtime()+8000;
     }
     private void scan(AccessibilityNodeInfo root){
         AccessibilityNodeInfo title=one(root,"3it"),input=one(root,"input"),send=one(root,"send_btn");
         if(!match(title)){hint="未匹配绑定的会话标题";return;}
         if(input==null || !input.isEditable() || !input.isEnabled()){hint="无法确认输入框";return;}
         if(window!=-1 && root.getWindowId()!=window){finish("会话窗口已切换");return;}
+        // QQ may restore an existing draft asynchronously after a profile launch.
+        if(push() && stage==ReplyRules.Stage.READ){
+            if(chatReady==0){
+                window=root.getWindowId();
+                chatReady=SystemClock.elapsedRealtime()+1500;
+            }
+            if(!text(input).isEmpty()){finish("已有草稿，未发送");return;}
+            if(SystemClock.elapsedRealtime()<chatReady)return;
+        }
         Rect screen=new Rect();root.getBoundsInScreen(screen);
         Rect rect=new Rect();
         boolean incoming=false,outgoing=false;
@@ -137,12 +248,16 @@ final class QqReply {
             n.getBoundsInScreen(rect);
             if(rect.isEmpty() || rect.bottom<bottom)continue;
             bottom=rect.bottom;
-            incoming=rect.centerX()<screen.centerX() && command.equals(Query.parse(text(n)));
+            incoming=!push() && rect.centerX()<screen.centerX() && command.equals(Query.parse(text(n)));
             outgoing=rect.centerX()>screen.centerX() && reply.equals(text(n));
         }
-        if(!incoming && stage==ReplyRules.Stage.READ){hint="最近一条消息与指令不符";return;}
+        boolean authorized=push()?profileOpened:incoming;
+        if(!authorized && stage==ReplyRules.Stage.READ){hint="最近一条消息与指令不符";return;}
         boolean ready=send!=null && send.isClickable() && send.isEnabled() && "发送".equals(text(send));
-        switch(ReplyRules.decide(stage,true,incoming,outgoing,text(input),reply,ready)){
+        if(stage==ReplyRules.Stage.VERIFY){
+            hint=text(input).isEmpty()?"QQ 输入框内容被清空，未发送":"发送按钮不可用，未发送";
+        }
+        switch(ReplyRules.decide(stage,true,authorized,outgoing,text(input),reply,ready)){
             case TYPE:
                 window=root.getWindowId();
                 if(!fill(input,reply)){finish("输入失败");return;}
@@ -157,7 +272,7 @@ final class QqReply {
                 deadline=SystemClock.elapsedRealtime()+4000;
                 send.performAction(AccessibilityNodeInfo.ACTION_CLICK);break;
             case STOP:finish("已有草稿或会话已变化");break;
-            case CONFIRMED:finish("已看到 QQ 发出气泡");break;
+            case CONFIRMED:confirmed=true;finish("");break;
             case WAIT:break;
         }
     }
@@ -169,22 +284,30 @@ final class QqReply {
             s.startActivity(new Intent(s,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
                 Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
         }catch(RuntimeException e){return false;}
-        if(sleep)main.postDelayed(()->{
-            if(active!=null || s!=CheckService.live || s.busy() || StatsSync.active!=null ||
-                    WakeActivity.busy() || s.locked() || !valid())return;
-            try{
-                AccessibilityNodeInfo root=s.getRootInActiveWindow();
-                if(root==null)return;
-                boolean helper=context.getPackageName().contentEquals(String.valueOf(root.getPackageName()));
-                boolean original=own(root) && root.getWindowId()==window && match(one(root,"3it"));
-                if(helper || original)Log.i("CheckinQQ","回复结束"+s.restoreScreen());
-            }catch(RuntimeException ignored){}
-        },850);
+        if(sleep)main.postDelayed(()->restoreAfterReturn(4),850);
         return true;
+    }
+    // A service reconnect can interrupt the receipt check. Retry only screen restoration.
+    private void restoreAfterReturn(int remaining){
+        if(active!=null || StatsSync.active!=null || WakeActivity.busy() || !valid())return;
+        CheckService service=CheckService.live;
+        try{
+            if(service!=null){
+                if(service.busy() || service.locked())return;
+                AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                if(root!=null){
+                    boolean helper=context.getPackageName().contentEquals(String.valueOf(root.getPackageName()));
+                    boolean original=own(root) && root.getWindowId()==window && match(one(root,"3it"));
+                    if(helper || original)Log.i("CheckinQQ","回复结束"+service.restoreScreen());
+                    return;
+                }
+            }
+        }catch(RuntimeException ignored){return;}
+        if(remaining>0)main.postDelayed(()->restoreAfterReturn(remaining-1),500);
     }
     void finish(String reason){
         if(active!=this)return;
-        active=null;main.removeCallbacks(poll);status(context,reason);
+        active=null;main.removeCallbacks(poll);report(ReplyRules.finalStatus(stage,confirmed,reason));
         CheckService s=CheckService.live;
         if(s==null || s.locked())return;
         try{

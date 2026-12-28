@@ -10,7 +10,8 @@ import java.util.*;
 
 public final class QueryActivity extends PanelActivity {
     private TextView access,state,status;
-    private Button start,stop;
+    private Button start,stop,bindPush,stopPush,testPush;
+    private TextView pushState;
     private CheckBox controls,actions,reply;
     private final Handler handler=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle saved){
@@ -56,8 +57,21 @@ public final class QueryActivity extends PanelActivity {
             refresh();
         });
         card.addView(reply,new LinearLayout.LayoutParams(-1,dp(54)));
-        text("开启后会唤醒手机并通过原通知打开 QQ，核对显示名和最新指令后自动发送。无法核验 QQ 号码，同名联系人可能收到结果。请使用独特备注。定时任务只发邮件。",14,MUTED,false);
-        section("3   远程启停");
+        text("开启后会唤醒手机并通过原通知打开 QQ，核对显示名和最新指令后自动发送。无法核验 QQ 号码，同名联系人可能收到结果。请使用独特备注。",14,MUTED,false);
+        section("3   定时打卡 QQ 推送");
+        pushState=text("",15,GREEN,true);
+        text("自动打卡结束后通知大号，邮件设置不变。发送前核对好友 QQ 号、备注和私聊标题。需要已绑定的显示名与好友备注一致。",14,MUTED,false);
+        bindPush=button("绑定定时推送 QQ 号",true,v->bindRecipient());
+        testPush=button("测试 QQ 推送",false,v->new AlertDialog.Builder(this)
+            .setTitle("发送一条 QQ 测试消息？")
+            .setMessage("8 秒后向绑定的好友发送一条标有测试的消息。可以按电源键测试息屏唤醒。不会打开企微、提交打卡或发邮件。")
+            .setNegativeButton("取消",null).setPositiveButton("发送测试", (d,k)->QqReply.test(this)).show());
+        stopPush=button("关闭推送并删除 QQ 号",false,v->{
+            QqReply.cancelPush();
+            QqListener.prefs(this).edit().remove("pushTarget").remove("pushStatus").apply();
+            refresh();
+        });
+        section("4   远程启停");
         controls=new CheckBox(this);
         controls.setText("允许 QQ 启动和停止自动打卡");
         controls.setTextColor(INK);controls.setTextSize(16);
@@ -69,7 +83,7 @@ public final class QueryActivity extends PanelActivity {
         });
         card.addView(controls,new LinearLayout.LayoutParams(-1,dp(54)));
         text("QQ 只提供显示名，同名联系人可能启停计划。建议设置独特备注。启动只恢复后续时段，停止无法撤销已提交的打卡。",14,MUTED,false);
-        section("4   远程重试与时间调整");
+        section("5   远程重试与时间调整");
         actions=new CheckBox(this);
         actions.setText("允许 QQ 重试打卡和调整时间");
         actions.setTextColor(INK);actions.setTextSize(16);
@@ -87,12 +101,46 @@ public final class QueryActivity extends PanelActivity {
         text("QQ 通知无法验证真实号码，请保护好收件邮箱。请间隔 15 秒发送，每小时最多 30 次。重新保存邮箱后需要重新开启。",14,MUTED,false);
         button("返回主页",false,v->finish());
     }
+    private void bindRecipient(){
+        EditText input=new EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setHint("接收结果的大号 QQ 号码");
+        input.setSaveEnabled(false);
+        String session=QqListener.prefs(this).getString("session","");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("绑定定时推送 QQ 号").setView(input)
+            .setMessage("只填写已绑定好友的 QQ 号。号码加密保存在本机，推送时通过 QQ 打开好友资料。保存后开启推送。")
+            .setNegativeButton("取消",null).setPositiveButton("保存并开启",null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String number=input.getText().toString().trim();
+            if(!ReplyRules.validTarget(number)){input.setError("请填写正确的 QQ 号");return;}
+            SharedPreferences p=QqListener.prefs(this);
+            if(!QqListener.enabled(this) || !session.equals(p.getString("session",""))){
+                toast("绑定已变化，请重新打开设置");dialog.dismiss();return;
+            }
+            try{
+                String encrypted=MailStore.protectTarget(session,number);
+                QqReply.cancelPush();
+                p.edit().putString("pushTarget",encrypted).remove("pushStatus").apply();
+                input.setText("");dialog.dismiss();refresh();
+            }catch(Exception e){toast("无法保存，请检查设备密钥");}
+        });
+    }
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private void refresh(){
         SharedPreferences p=QqListener.prefs(this);
         boolean active=QqListener.enabled(this);
         access.setText((QqListener.connected?"通知服务已连接":"通知服务未连接")+"  ·  "+
             (MailStore.prefs(this).contains("account")?"已设置邮箱":"请先设置邮箱"));
+        boolean configured=p.contains("pushTarget");
+        boolean on=active && configured;
+        pushState.setText(on?"定时推送已开启 · 已保存收件号码\n"+p.getString("pushStatus","可发送一条测试消息"):
+            active?"定时推送未开启":"请先绑定 QQ 显示名");
+        bindPush.setEnabled(active);
+        bindPush.setText(on?"更换定时推送 QQ 号":"绑定定时推送 QQ 号");
+        testPush.setVisibility(on?View.VISIBLE:View.GONE);
+        stopPush.setVisibility(configured?View.VISIBLE:View.GONE);
         reply.setEnabled(active);
         reply.setChecked(active && p.getBoolean("reply",false));
         actions.setEnabled(active);

@@ -38,6 +38,35 @@ public class ReplyTest {
         }
         String longReply=ReplyRules.message("结果 本周",new String(new char[1200]).replace('\0','长'));
         check(longReply.length()<650 && longReply.contains("邮件"));
+        check(ReplyRules.finalStatus(READ,false,"已取消").equals("已取消"));
+        check(ReplyRules.finalStatus(VERIFY,false,"已有草稿").equals("已有草稿"));
+        check(ReplyRules.finalStatus(SENT,false,"回复已取消").contains("未确认"));
+        check(ReplyRules.finalStatus(SENT,true,"").contains("已看到"));
+        for(String bad:new String[]{"","1234","012345","1234567890123","12345&x","１２３４５",null})
+            check(!ReplyRules.validTarget(bad));
+        check(ReplyRules.profileMatches("123456","QQ号：123456",true));
+        check(ReplyRules.profileMatches("123456","QQ号:123456",true));
+        check(!ReplyRules.profileMatches("123456","QQ号：1234567",true));
+        check(!ReplyRules.profileMatches("123456","QQ号：123456",false));
+        check(!ReplyRules.profileMatches("123456","群号：123456",true));
+        check(!ReplyRules.profileMatches("123456",null,true));
+        for(int slot:new int[]{0,3}){
+            Punch task=new Punch(slot,System.currentTimeMillis());
+            String shift=slot==0?"上午上班":"下午下班";
+            for(Mail.Outcome result:new Mail.Outcome[]{Mail.Outcome.SUCCESS,Mail.Outcome.FAILED,Mail.Outcome.UNKNOWN}){
+                task.recorded=result==Mail.Outcome.SUCCESS?"08:49":"";
+                String out=ReplyRules.scheduled(task,shift,result,"核对结果");
+                check(out.contains(shift) && out.contains("自动打卡") && out.contains("计划 "));
+                check(out.contains(result==Mail.Outcome.SUCCESS?"成功":result==Mail.Outcome.FAILED?"失败":"待确认"));
+                check(out.contains(task.recorded.isEmpty()?"未读取到":"08:49"));
+                check(out.contains("指令") && out.contains("核对结果") && Query.parse(out)==null);
+                check(decide(READ,true,false,false,"",out,true)==STOP);
+                check(decide(READ,true,true,false,"草稿",out,true)==STOP);
+                check(decide(READ,true,true,false,"",out,true)==TYPE);
+                check(decide(VERIFY,true,true,false,out,out,true)==SEND);
+                check(decide(SENT,true,true,false,out,out,true)==WAIT);
+            }
+        }
         System.out.println(RulesTest.count+" reply tests passed");
     }
 }

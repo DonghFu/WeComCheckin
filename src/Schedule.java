@@ -22,6 +22,9 @@ public class Schedule extends BroadcastReceiver {
         prefs(c).edit().putString("last",String.format(Locale.CHINA,"%1$tm/%1$td %1$tR  %2$s",Calendar.getInstance(),msg)).apply();
     }
     static void result(Context c,Punch run,Mail.Outcome outcome,String msg){
+        result(c,run,outcome,msg,false);
+    }
+    static void result(Context c,Punch run,Mail.Outcome outcome,String msg,boolean restore){
         if(run!=null && run.remote()){
             CheckService service=CheckService.live;
             boolean sleep=run.restore || prefs(c).getBoolean("sleepStats",false) ||
@@ -38,8 +41,12 @@ public class Schedule extends BroadcastReceiver {
         if(run!=null && prefs(c).getBoolean("armed",false) && todayAllowed(c)){
             String detail=run.details(outcome.name(),msg);
             QueryReport.record(c,run,detail);
-            MailJob.enqueue(c,run.direction,outcome,detail);
+            try{MailJob.enqueue(c,run.direction,outcome,detail);}
+            catch(RuntimeException e){android.util.Log.w("CheckinQuery","定时邮件未能加入队列");}
+            if(QqReply.scheduled(c,run,outcome,msg,restore))return;
         }
+        CheckService service=CheckService.live;
+        if(restore && service!=null && !service.locked() && service.wecomForeground())service.restoreScreen();
     }
     static void failed(Context c,Punch run,String msg){
         result(c,run,Mail.Outcome.FAILED,msg);

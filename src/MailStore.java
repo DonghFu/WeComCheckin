@@ -25,6 +25,23 @@ final class MailStore {
             .setKeySize(256).build());
         return gen.generateKey();
     }
+    // Store only the encrypted delivery number. Bind it to this QQ session.
+    static String protectTarget(String session,String number)throws Exception{
+        if(session.isEmpty() || !ReplyRules.validTarget(number))throw new IllegalArgumentException();
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE,key(true));
+        cipher.updateAAD(("qq-push:"+session).getBytes(StandardCharsets.UTF_8));
+        return Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+"."+
+            Base64.encodeToString(cipher.doFinal(number.getBytes(StandardCharsets.US_ASCII)),Base64.NO_WRAP);
+    }
+    static String target(String session,String encrypted)throws Exception{
+        int split=encrypted.indexOf('.');
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,
+            Base64.decode(encrypted.substring(0,split),Base64.NO_WRAP)));
+        cipher.updateAAD(("qq-push:"+session).getBytes(StandardCharsets.UTF_8));
+        return new String(cipher.doFinal(Base64.decode(encrypted.substring(split+1),Base64.NO_WRAP)),StandardCharsets.US_ASCII);
+    }
     static void save(Context c,Mail.Account a,boolean enabled)throws Exception{
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,key(true));

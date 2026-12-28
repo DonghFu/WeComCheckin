@@ -76,7 +76,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.9.1",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.10.0",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
@@ -104,7 +104,7 @@ public class MainActivity extends PanelActivity {
         button("无障碍设置",false,v->settings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         if(Build.VERSION.SDK_INT>=31) button("闹钟与提醒权限",false,v->
             settings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName()))));
-        section("邮件通知");
+        section("邮件和 QQ 通知");
         mail=text("",14,MUTED,false);
         button("设置邮箱和测试发信",false,v->startActivity(new Intent(this,MailActivity.class)));
         button("QQ 与邮箱回复",false,v->startActivity(new Intent(this,QueryActivity.class)));
