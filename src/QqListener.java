@@ -45,8 +45,13 @@ public final class QqListener extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification item){
         if(item==null || !Query.PACKAGE.equals(item.getPackageName()) || !enabled(this))return;
         try{receive(item);}catch(RuntimeException ignored){
+            trace("处理异常 "+ignored.getClass().getSimpleName());
             prefs(this).edit().putString("delivery","无法处理此次通知，请检查系统权限").apply();
         }
+    }
+    // Fixed reason labels only. Do not log notification titles, text or account identifiers.
+    private void trace(String reason){
+        android.util.Log.i("CheckinIngress",reason);
     }
     private void receive(StatusBarNotification item){
         Notification n=item.getNotification();
@@ -62,19 +67,31 @@ public final class QqListener extends NotificationListenerService {
         if(command==null)return;
         boolean control=Query.control(command);
         long since=p.getLong("since",0);
-        if(!Query.accept(item.getPackageName(),multi,post,now,since,p.getLong("post",0),
-                control?0:p.getLong("sent",0)))return;
-        if(control && !Query.freshControl(n.when,now,since,p.getLong("lastControl",0)))return;
+        if(multi){trace("汇总或群聊通知");return;}
+        if(!Query.accept(item.getPackageName(),false,post,now,since,p.getLong("post",0),
+                control?0:p.getLong("sent",0))){
+            trace(post<=p.getLong("post",0)?"重复的系统通知":
+                post<since || post>now+3000 || now-post>Query.FRESH?"通知时间无效":"查询间隔过短");
+            return;
+        }
+        long previous=p.getLong("lastControl",0);
+        boolean late=Query.lateRetry(command,n.when,now,since,previous);
+        if(control && !late && !Query.freshControl(n.when,now,since,previous)){
+            trace(n.when<=0?"控制通知缺少时间":now-n.when>30000?"控制通知已过期":
+                n.when>now+3000?"控制通知时间超前":"控制通知早于上次指令或绑定");
+            return;
+        }
         if(control && command.equals(p.getString("previousControl","")) &&
-            now-p.getLong("lastControl",0)<30000)return;
+            Query.duplicateControl(late,n.when,now,previous)){trace("30 秒内重复控制");return;}
         CharSequence title=b.getCharSequence(Notification.EXTRA_TITLE);
         String sender=Query.sender(title==null?null:title.toString());
-        if(sender.isEmpty())return;
-        if(!matches(this,sender))return;
+        if(sender.isEmpty()){trace("未识别私聊标题");return;}
+        if(!matches(this,sender)){trace("未匹配绑定显示名");return;}
         long start=p.getLong("start",0);
         int count=p.getInt("count",0);
         if(now-start>=3600000L){start=now;count=0;}
-        if(count>=30)return;
+        if(count>=30){trace("达到每小时上限");return;}
+        trace(late?"超时重试，仅回复":control?"已接受控制指令":"已接受查询");
         // Reserve the notification before scheduling. Never read stored notifications on reconnect.
         p.edit().putLong("post",post).putLong("sent",now)
             .putLong("start",start).putInt("count",count+1).putString("last",command).apply();
@@ -82,6 +99,10 @@ public final class QqListener extends NotificationListenerService {
         String response="";
         if(control){
             p.edit().putLong("lastControl",n.when).putString("previousControl",command).apply();
+            if(late){
+                MailJob.query(this,command,now,"收到重试指令时已超过 30 秒，未执行打卡。请重新发送。");
+                return;
+            }
             if(Remote.retry(command) || Remote.edit(command)){
                 RemoteControl.run(this,command,now);
                 return;

@@ -28,6 +28,15 @@ final class Query {
     static boolean freshControl(long when,long now,long since,long previous){
         return when>=since && when>previous && when<=now+3000 && now-when<=30000;
     }
+    // Late retries may receive an explanation, but must never enter RemoteControl.
+    static boolean lateRetry(String command,long when,long now,long since,long previous){
+        return Remote.retry(command) && when>0 && when>=since && when>previous &&
+            now-when>30000 && now-when<=FRESH;
+    }
+    // Coalesce a batch of expired duplicates. A newly sent retry after expiry is still allowed.
+    static boolean duplicateControl(boolean late,long when,long now,long previous){
+        return previous>0 && (late?when:now)-previous<30000;
+    }
     static boolean matchesSender(String binding,String hash){
         return binding!=null && !binding.isEmpty() && binding.equals(hash);
     }

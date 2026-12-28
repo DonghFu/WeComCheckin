@@ -161,6 +161,27 @@ final class QqReply {
             case WAIT:break;
         }
     }
+    private static boolean isXiaomi(){
+        return "Xiaomi".equalsIgnoreCase(Build.MANUFACTURER) || "Redmi".equalsIgnoreCase(Build.BRAND);
+    }
+    private boolean returnToHelper(CheckService s){
+        try{
+            s.startActivity(new Intent(s,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
+                Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        }catch(RuntimeException e){return false;}
+        if(sleep)main.postDelayed(()->{
+            if(active!=null || s!=CheckService.live || s.busy() || StatsSync.active!=null ||
+                    WakeActivity.busy() || s.locked() || !valid())return;
+            try{
+                AccessibilityNodeInfo root=s.getRootInActiveWindow();
+                if(root==null)return;
+                boolean helper=context.getPackageName().contentEquals(String.valueOf(root.getPackageName()));
+                boolean original=own(root) && root.getWindowId()==window && match(one(root,"3it"));
+                if(helper || original)Log.i("CheckinQQ","回复结束"+s.restoreScreen());
+            }catch(RuntimeException ignored){}
+        },850);
+        return true;
+    }
     void finish(String reason){
         if(active!=this)return;
         active=null;main.removeCallbacks(poll);status(context,reason);
@@ -172,7 +193,12 @@ final class QqReply {
             if(qq && window==root.getWindowId() && match(one(root,"3it"))){
                 AccessibilityNodeInfo field=one(root,"input");
                 if(stage==ReplyRules.Stage.VERIFY && field!=null && reply.equals(text(field)))fill(field,"");
-                if(stage==ReplyRules.Stage.SENT)s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+                if(stage==ReplyRules.Stage.SENT){
+                    // MIUI can freeze this process as the launcher comes forward, even
+                    // with unrestricted battery use. Leave the chat via our own task.
+                    if(isXiaomi() && returnToHelper(s))return;
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+                }
             }
             if(sleep && (qq || s.wecomForeground()))s.restoreScreen();
         }catch(RuntimeException ignored){}

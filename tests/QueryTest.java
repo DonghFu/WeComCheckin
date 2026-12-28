@@ -31,6 +31,25 @@ public class QueryTest {
         check(!Query.freshControl(50000,50001,10000,50000));
         check(!Query.freshControl(50000,90000,10000,40000));
         check(!Query.freshControl(50000,50001,50001,40000));
+        check(Query.duplicateControl(true,126000,200000,109000));
+        check(!Query.duplicateControl(true,139000,200000,109000));
+        check(!Query.duplicateControl(false,199999,200000,126000));
+        check(Query.duplicateControl(false,199999,200000,185000));
+        for(String retry:new String[]{"打卡重试","打卡重试 上班","打卡重试 下班"}){
+            long sent=200000,previous=100000;
+            check(Query.freshControl(sent,sent+30000,1000,previous));
+            check(!Query.lateRetry(retry,sent,sent+30000,1000,previous));
+            for(long delay:new long[]{30001,74000,91000,120000}){
+                check(!Query.freshControl(sent,sent+delay,1000,previous));
+                check(Query.lateRetry(retry,sent,sent+delay,1000,previous));
+            }
+            check(!Query.lateRetry(retry,sent,sent+120001,1000,previous));
+            check(!Query.lateRetry(retry,sent,sent+74000,sent+1,previous));
+            check(!Query.lateRetry(retry,sent,sent+74000,1000,sent));
+            check(!Query.lateRetry(retry,0,60000,0,0));
+        }
+        for(String cmd:new String[]{"自动打卡 开","自动打卡 关","打卡时间 08:30 18:00","状态","结果","打卡时间"})
+            check(!Query.lateRetry(cmd,200000,270000,1000,100000));
         check("张三".equals(Query.sender("张三(2条新消息)")));
         check("张三".equals(Query.sender("张三（99+条新消息）")));
         check("张三".equals(Query.sender("张三")));

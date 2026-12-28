@@ -80,6 +80,14 @@ public final class CheckService extends AccessibilityService {
         if(requested==0) {
             Schedule.prefs(c).edit().remove("m").remove("w").remove("a").apply();
             Schedule.status(c,"只读检查中，请手动切换到企业微信");
+        } else if(run.remote()){
+            // The retry already navigated to today's report. Relaunching WeCom here
+            // can freeze the service and lose the exact screen that was verified.
+            try{
+                if(!s.wecomForeground()){s.finish("已离开企微统计，未重试");return;}
+            }catch(RuntimeException e){s.finish("无法确认企微窗口，未重试");return;}
+            s.wasHere=true;
+            Schedule.status(c,"正在从统计切回打卡页");
         } else {
             Intent open=c.getPackageManager().getLaunchIntentForPackage(Rules.PKG);
             if(open==null){s.finish("找不到企业微信");return;}
