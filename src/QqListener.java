@@ -77,6 +77,10 @@ public final class QqListener extends NotificationListenerService {
         String response="";
         if(control){
             p.edit().putLong("lastControl",n.when).putString("previousControl",command).apply();
+            if(Remote.retry(command) || Remote.edit(command)){
+                RemoteControl.run(this,command,now);
+                return;
+            }
             if(!p.getBoolean("controls",false))response="手机未允许 QQ 启停，未改变计划";
             else response=Schedule.control(this,command.equals("启动自动打卡"));
         }

@@ -12,12 +12,18 @@ final class Query {
         +"#昨天　#本周　#计划　#休假\n"
         +"#状态　#电量　#网络　#诊断　#版本　#帮助\n"
         +"#启动自动打卡　#停止自动打卡（需先在手机允许）\n"
-        +"可省略 #，不需要查询码。设置打卡时间仅查询。";
+        +"#再次打卡　#再次上班打卡　#再次下班打卡\n"
+        +"#设置上班时间 08:30　#设置下班时间 18:00\n"
+        +"#设置打卡时间 08:30 18:00（时间为示例）\n"
+        +"可省略 #。不带时间只查询。重试和改时间需先在手机允许。";
     private static final Pattern COMMAND=Pattern.compile(
         "^(?:#|＃)?(?:查看|查询)?(状态|电量|网络|打卡结果|打卡时间|设置打卡时间|已设置的打卡时间|实际打卡时间|昨天|本周|计划|休假|诊断|版本|帮助)$");
     static String parse(String text){
         if(text==null || text.length()>64)return null;
+        if(text.indexOf('\n')>=0 || text.indexOf('\r')>=0)return null;
         String line=text.trim();
+        String action=Remote.parse(line);
+        if(action!=null)return action;
         if(line.matches("[#＃]?(启动|停止)自动打卡"))return line.substring(line.length()-6);
         Matcher m=COMMAND.matcher(line);
         if(!m.matches())return null;
@@ -26,7 +32,7 @@ final class Query {
         return command;
     }
     static boolean control(String command){
-        return "启动自动打卡".equals(command) || "停止自动打卡".equals(command);
+        return Remote.edit(command) || Remote.retry(command) || "启动自动打卡".equals(command) || "停止自动打卡".equals(command);
     }
     static boolean freshControl(long when,long now,long since,long previous){
         return when>=since && when>previous && when<=now+3000 && now-when<=30000;

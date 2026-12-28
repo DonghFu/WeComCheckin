@@ -15,6 +15,7 @@ public class MainActivity extends PanelActivity {
     private SharedPreferences prefs;
     private TextView mail,stats;
     private Button refreshStats;
+    private final Button[] times=new Button[4];
     private TextView skipped;
     private TextView service,summary,details,next;
     private Button arm,disarm,check,trial;
@@ -75,7 +76,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.5",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.6",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
@@ -159,7 +160,7 @@ public class MainActivity extends PanelActivity {
             cb.setChecked(prefs.getBoolean("use"+i,i==0||i==3));
             cb.setOnCheckedChangeListener((v,b)->{prefs.edit().putBoolean("use"+i,b).apply();update();});
             row.addView(cb,new LinearLayout.LayoutParams(0,dp(56),1));
-            Button b=new Button(this);b.setText(time(prefs.getInt("t"+i,Schedule.DEFAULTS[i])));
+            Button b=times[i]=new Button(this);b.setText(time(prefs.getInt("t"+i,Schedule.DEFAULTS[i])));
             b.setBackground(background(0xffeef4f1,10));b.setTextColor(GREEN);b.setTextSize(17);
             b.setOnClickListener(v->{
                 int t=prefs.getInt("t"+i,Schedule.DEFAULTS[i]);
@@ -182,6 +183,7 @@ public class MainActivity extends PanelActivity {
         return prefs.getLong("trial",0)>System.currentTimeMillis() || WakeActivity.busy();
     }
     private void show(){
+        for(int i=0;i<times.length;i++)times[i].setText(time(prefs.getInt("t"+i,Schedule.DEFAULTS[i])));
         boolean syncing=StatsSync.active!=null;
         stats.setText(QueryReport.snapshot(this));
         refreshStats.setEnabled(!syncing);

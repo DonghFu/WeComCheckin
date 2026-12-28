@@ -40,7 +40,15 @@ public final class CheckService extends AccessibilityService {
     }
     boolean busy(){return deadline!=0;}
     boolean checking(){return deadline!=0 && direction==0;}
-    static void liveStop(){if(live!=null)live.stop();}
+    static void liveStop(){
+        if(live==null)return;
+        if(live.busy() && live.run!=null && live.run.remote())live.finish("计划已取消，重试停止");
+        else live.stop();
+    }
+    boolean wecomForeground(){
+        AccessibilityNodeInfo root=getRootInActiveWindow();
+        return root!=null && Rules.PKG.contentEquals(String.valueOf(root.getPackageName()));
+    }
     void stop(){handler.removeCallbacks(poll);deadline=0;}
     private void finish(String msg){
         complete(submitted?Mail.Outcome.UNKNOWN:Mail.Outcome.FAILED,msg);
@@ -108,6 +116,9 @@ public final class CheckService extends AccessibilityService {
         }
         if(!Schedule.prefs(this).getBoolean("armed",false)){finish("任务已关闭");return;}
         if(!Schedule.todayAllowed(this)){finish("当天无计划，已跳过");return;}
+        if(run.remote() && !submitted && !RemoteControl.current(this,run)){
+            finish("授权或日期已变化，取消重试");return;
+        }
         if(submitted){
             if(p.failed && p.attendance){
                 complete(Mail.Outcome.FAILED,"企微提示打卡失败，请核对记录");return;
@@ -143,6 +154,7 @@ public final class CheckService extends AccessibilityService {
             priorResults=p.resultBits();
             if(!WeComPage.click(p.button)){finish("点击未执行，请手动核对");return;}
             run.clicked=System.currentTimeMillis();
+            Schedule.prefs(this).edit().putLong("remoteClick"+run.slot,run.clicked).apply();
             submitted=true;
             deadline=SystemClock.elapsedRealtime()+15000;
             hint="未见新的成功提示，请核对企微记录";

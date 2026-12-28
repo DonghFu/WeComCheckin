@@ -12,6 +12,7 @@ final class StatsSync {
     private final String query,session,date;
     private final long started=System.currentTimeMillis();
     private final Punch task;
+    private final boolean before;
     private final boolean restore;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable poll=this::check;
@@ -20,7 +21,8 @@ final class StatsSync {
     private long selected;
     private int scrolls;
     private String sample="",hint="未找到企业微信";
-    private StatsSync(Context c,String cmd,Punch run){
+    private StatsSync(Context c,String cmd,Punch run,boolean precheck){
+        before=precheck;
         context=c.getApplicationContext();
         query=cmd;task=run;
         date=CalendarPlan.key(started);
@@ -28,21 +30,30 @@ final class StatsSync {
         restore=!c.getSystemService(PowerManager.class).isInteractive();
     }
     static void request(Context c,String cmd){
-        StatsSync sync=new StatsSync(c,cmd,null);
+        start(c,new StatsSync(c,cmd,null,false));
+    }
+    static void precheck(Context c,Punch retry){
+        start(c,new StatsSync(c,null,retry,true));
+    }
+    private static void start(Context c,StatsSync sync){
         CheckService s=CheckService.live;
         long next=Schedule.prefs(c).getLong("next",0);
-        if(s==null){sync.reply("无障碍服务未连接");return;}
+        if(s==null){sync.reject("无障碍服务未连接");return;}
         if(active!=null || WakeActivity.busy() || s.busy() ||
-                (next>0 && Math.abs(next-sync.started)<60000)){
-            sync.reply("有其他任务或即将到达打卡时间");return;
+                (next>0 && Math.abs(next-sync.started)<(sync.before?105000:60000))){
+            sync.reject("有其他任务或即将到达打卡时间");return;
         }
         active=sync;
         Schedule.status(c,"正在只读刷新企微统计");
         WakeActivity.forStats(c,sync);
     }
+    private void reject(String why){
+        if(before)MailJob.query(context,task.command,task.planned,why+"，未重试");
+        else reply(why);
+    }
     static void afterPunch(CheckService s,Punch run){
         s.stop();
-        StatsSync sync=new StatsSync(s,null,run);
+        StatsSync sync=new StatsSync(s,null,run,false);
         active=sync;
         Schedule.status(s,"正在核对企微统计");
         sync.open();
@@ -51,7 +62,7 @@ final class StatsSync {
         if(active!=this)return;
         CheckService s=CheckService.live;
         if(s==null || s.locked()){fail("无法唤醒或服务未连接");return;}
-        if(task==null){
+        if(task==null || before){
             Intent intent=s.getPackageManager().getLaunchIntentForPackage(Rules.PKG);
             if(intent==null){fail("未安装企业微信");return;}
             try{s.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
@@ -97,10 +108,10 @@ final class StatsSync {
         if(p.attendance){
             hint="未找到统计标签";
             if(!tabSent && p.statsTab!=null)tabSent=WeComPage.click(p.statsTab);
-        }else if(task==null && p.messages){
+        }else if((task==null || before) && p.messages){
             hint="未找到工作台";
             if(!workSent)workSent=WeComPage.click(p.workTab);
-        }else if(task==null && p.workbench){
+        }else if((task==null || before) && p.workbench){
             hint="未找到工作台中的打卡入口";
             if(!entrySent && p.entry!=null)entrySent=WeComPage.click(p.entry);
             else if(!entrySent && p.scroller!=null && scrolls++<4)
@@ -115,17 +126,38 @@ final class StatsSync {
         Log.i("CheckinStats",stats!=null?"今日统计同步完成":error);
         CheckService s=CheckService.live;
         boolean sleep=stats!=null && Schedule.prefs(context).getBoolean("sleepStats",false);
+        if(before){
+            if(!RemoteControl.current(context,task)){
+                Schedule.failed(context,task,"授权或计划已变化，未重试");return;
+            }
+            Remote.Decision decision=Remote.decide(stats,task.slot);
+            Log.i("CheckinStats","重试前核对 "+decision);
+            if(decision==Remote.Decision.RETRY){
+                if(QueryReport.alreadyRecorded(context,task)){
+                    Schedule.result(context,task,Mail.Outcome.UNKNOWN,"今天曾读到该时段的打卡记录，本次统计不一致，未重试");
+                    return;
+                }
+                CheckService.begin(context,task);
+                return;
+            }
+            String reason=stats==null?"无法确认今日统计，"+error:stats.summary();
+            if(decision==Remote.Decision.RECORDED){
+                task.recorded=stats.forSlot(task.slot).actual;
+                Schedule.result(context,task,Mail.Outcome.SUCCESS,"已有打卡记录，未重复点击\n"+reason);
+            }else Schedule.result(context,task,Mail.Outcome.UNKNOWN,"未能确认可重试，未点击\n"+reason);
+            return;
+        }
         if(task!=null){
             DailyStats.Entry row=stats!=null?stats.forSlot(task.slot):null;
             if(row!=null && !row.actual.isEmpty()){
                 task.recorded=row.actual;
-                String msg="企微统计 · "+row.text()+(s==null?"":sleep?s.restoreScreen():s.sleepIfEnabled());
+                String msg="企微统计 · "+row.text()+(task.remote() || s==null?"":sleep?s.restoreScreen():s.sleepIfEnabled());
                 Schedule.result(context,task,Mail.Outcome.SUCCESS,msg);
             }else{
                 String reason=row==null?"统计刷新失败，"+error:"企微统计 · "+row.text();
                 Mail.Outcome outcome=row!=null && ("缺卡".equals(row.status)||"未打卡".equals(row.status))?
                     Mail.Outcome.FAILED:Mail.Outcome.UNKNOWN;
-                Schedule.result(context,task,outcome,reason+"，请核对"+(sleep && s!=null?s.restoreScreen():""));
+                Schedule.result(context,task,outcome,reason+"，请核对"+(!task.remote() && sleep && s!=null?s.restoreScreen():""));
             }
             return;
         }

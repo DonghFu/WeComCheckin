@@ -22,6 +22,19 @@ public class Schedule extends BroadcastReceiver {
         prefs(c).edit().putString("last",String.format(Locale.CHINA,"%1$tm/%1$td %1$tR  %2$s",Calendar.getInstance(),msg)).apply();
     }
     static void result(Context c,Punch run,Mail.Outcome outcome,String msg){
+        if(run!=null && run.remote()){
+            CheckService service=CheckService.live;
+            if(service!=null && !service.locked() && service.wecomForeground() &&
+                (run.restore || prefs(c).getBoolean("sleepStats",false) ||
+                (outcome==Mail.Outcome.SUCCESS && prefs(c).getBoolean("sleepAfter",false))))
+                msg+=service.restoreScreen();
+            status(c,msg);
+            String detail=run.details(outcome.name(),msg);
+            QueryReport.record(c,run,detail);
+            if(QqListener.enabled(c) && run.session.equals(QqListener.prefs(c).getString("session","")))
+                MailJob.query(c,run.command,run.planned,NAMES[run.slot]+" · "+detail);
+            return;
+        }
         status(c,msg);
         if(run!=null && prefs(c).getBoolean("armed",false) && todayAllowed(c)){
             String detail=run.details(outcome.name(),msg);

@@ -16,7 +16,7 @@ public class QueryTest {
         check("打卡结果".equals(Query.parse("＃打卡结果")));
         check(!Query.control(Query.parse("#设置打卡时间")));
         check(Query.control(Query.parse("停止自动打卡")));
-        for(String q:new String[]{"#电量 0123456789","#设置打卡时间 00:10 11:20","打卡",
+        for(String q:new String[]{"#电量 0123456789","#设置打卡时间 00:10 11:60","打卡",
                 "群友: #电量","请启动自动打卡","查询启动自动打卡","停止自动打卡!","#状态\n#计划","#发邮件","#修改邮箱","",null})
             check(Query.parse(q)==null);
         check(!Query.matchesSender(null,"a"));

@@ -11,7 +11,7 @@ import java.util.*;
 public final class QueryActivity extends PanelActivity {
     private TextView access,state,status;
     private Button start,stop;
-    private CheckBox controls;
+    private CheckBox controls,actions;
     private final Handler handler=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -58,6 +58,17 @@ public final class QueryActivity extends PanelActivity {
         });
         card.addView(controls,new LinearLayout.LayoutParams(-1,dp(54)));
         text("QQ 只提供显示名，同名联系人可能启停计划。建议设置独特备注。启动只恢复后续时段，停止无法撤销已提交的打卡。",14,MUTED,false);
+        section("4   远程重试与时间调整");
+        actions=new CheckBox(this);
+        actions.setText("允许 QQ 重试打卡和调整时间");
+        actions.setTextColor(INK);actions.setTextSize(16);
+        actions.setOnClickListener(v->{
+            QqListener.prefs(this).edit().putBoolean("actions",actions.isChecked())
+                .putLong("lastControl",System.currentTimeMillis()).apply();
+            refresh();
+        });
+        card.addView(actions,new LinearLayout.LayoutParams(-1,dp(54)));
+        text("同名联系人也可能提交打卡或改时间。仅支持每天两次的计划。重试先查今日统计，已有记录就回报时间。改时间会立即重新安排闹钟，停用中的计划保持停用。",14,MUTED,false);
         section("最近查询");
         status=text("",15,INK,false);
         section("口令说明");
@@ -71,6 +82,8 @@ public final class QueryActivity extends PanelActivity {
         boolean active=QqListener.enabled(this);
         access.setText((QqListener.connected?"通知服务已连接":"通知服务未连接")+"  ·  "+
             (MailStore.prefs(this).contains("account")?"已设置邮箱":"请先设置邮箱"));
+        actions.setEnabled(active);
+        actions.setChecked(active && p.getBoolean("actions",false));
         controls.setEnabled(active);
         controls.setChecked(active && p.getBoolean("controls",false));
         state.setText(active?"已绑定 · 直接发送指令即可":"QQ 查询已关闭");
