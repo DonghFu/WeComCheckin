@@ -4,19 +4,17 @@ import java.util.regex.*;
 
 /** Only explicit commands. No free-form text is forwarded or executed. */
 final class Remote {
-    static final String AUTO="再次打卡", IN="再次上班打卡", OUT="再次下班打卡";
-    static final String BOTH="设置打卡时间 ", START="设置上班时间 ", END="设置下班时间 ";
+    static final String AUTO="打卡重试", IN="打卡重试 上班", OUT="打卡重试 下班";
+    static final String BOTH="打卡时间 ", START=BOTH+"上班 ", END=BOTH+"下班 ";
     private static final String TIME="([01]?[0-9]|2[0-3]):([0-5][0-9])";
-    private static final Pattern PAIR=Pattern.compile("(?:设置|修改|调整)打卡时间 *"+TIME+" +"+TIME);
-    private static final Pattern SINGLE=Pattern.compile("(?:设置|修改|调整)(上班|下班)(?:打卡)?时间 *"+TIME);
+    private static final Pattern PAIR=Pattern.compile(BOTH+TIME+" "+TIME);
+    private static final Pattern SINGLE=Pattern.compile(BOTH+"(上班|下班) "+TIME);
     private static int minute(Matcher m,int i){
         return Integer.parseInt(m.group(i))*60+Integer.parseInt(m.group(i+1));
     }
     static String parse(String line){
-        String s=line.replaceFirst("^[#＃]","").replace('：',':').replace('　',' ');
-        if(s.matches("(再次|立即|重试)打卡"))return AUTO;
-        if(s.matches("(再次|立即|重试)上班打卡"))return IN;
-        if(s.matches("(再次|立即|重试)下班打卡"))return OUT;
+        String s=line.replace('：',':');
+        if(retry(s))return s;
         Matcher m=PAIR.matcher(s);
         if(m.matches())return BOTH+Punch.hm(minute(m,1))+" "+Punch.hm(minute(m,3));
         m=SINGLE.matcher(s);
@@ -25,7 +23,7 @@ final class Remote {
     }
     static boolean retry(String s){return AUTO.equals(s)||IN.equals(s)||OUT.equals(s);}
     static boolean edit(String s){
-        return s!=null && (s.startsWith(BOTH)||s.startsWith(START)||s.startsWith(END));
+        return s!=null && (PAIR.matcher(s).matches() || SINGLE.matcher(s).matches());
     }
     static int slot(String cmd,int now,int start,int end){
         if(IN.equals(cmd))return 0;

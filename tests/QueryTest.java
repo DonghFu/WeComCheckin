@@ -5,19 +5,24 @@ import static io.github.donghfu.checkin.RulesTest.check;
 
 public class QueryTest {
     public static void main(String[] args){
-        for(String q:new String[]{"状态","电量","网络","打卡结果","昨天","本周","计划","休假","诊断","版本","帮助",
-                "实际打卡时间","设置打卡时间","启动自动打卡","停止自动打卡"}){
+        for(String q:new String[]{"状态","结果","结果 昨天","结果 本周","自动打卡 开","自动打卡 关"}){
             check(q.equals(Query.parse("#"+q)));
             check(q.equals(Query.parse(q)));
-            check(Query.HELP.contains("#"+q));
+            check(Query.control(q)==q.startsWith("自动打卡 "));
         }
-        check("电量".equals(Query.parse("查看电量")));
-        check("打卡结果".equals(Query.parse("查询打卡结果")));
-        check("打卡结果".equals(Query.parse("＃打卡结果")));
-        check(!Query.control(Query.parse("#设置打卡时间")));
-        check(Query.control(Query.parse("停止自动打卡")));
-        for(String q:new String[]{"#电量 0123456789","#设置打卡时间 00:10 11:60","打卡",
-                "群友: #电量","请启动自动打卡","查询启动自动打卡","停止自动打卡!","#状态\n#计划","#发邮件","#修改邮箱","",null})
+        check("结果 昨天".equals(Query.parse("＃结果　昨天")));
+        check(Query.HELP.split("\n").length==6);
+        for(String old:new String[]{"电量","网络","打卡结果","昨天","本周","计划","休假","诊断","版本","帮助",
+                "实际打卡时间","设置打卡时间","启动自动打卡","停止自动打卡","打卡时间","已设置的打卡时间",
+                "查看状态","查询状态","再次打卡","再次上班打卡","再次下班打卡","立即打卡","重试打卡",
+                "重试上班打卡","立即下班打卡","调整上班时间 08:30","设置打卡时间 08:30 18:00",
+                "设置下班时间 18:00","设置上班时间 08:30","修改下班打卡时间 18:00"}){
+            check(Query.parse(old)==null);
+            check(Query.parse("#"+old)==null);
+        }
+        for(String q:new String[]{"自动打卡","自动打卡 开关","自动打卡开","结果 下班","请打卡重试",
+                "状态 结果","打卡","打卡重试 今天","群友: 结果","查询自动打卡 开","自动打卡 开!",
+                "#状态\n#结果","#发邮件","#修改邮箱","",null})
             check(Query.parse(q)==null);
         check(!Query.matchesSender(null,"a"));
         check(!Query.matchesSender("a","b"));
@@ -43,11 +48,11 @@ public class QueryTest {
         Calendar day=new GregorianCalendar(2027,0,1);
         Map<String,String> map=new HashMap<>();
         map.put("2026-12-31","上班成功");
-        check(Query.span(day,"昨天",map).contains("上班成功"));
-        check(Query.span(day,"本周",map).contains("2026-12-28"));
-        check(!Query.span(day,"本周",map).contains("2026-12-27"));
-        check(Query.span(day,"打卡结果",map).contains("没有本机任务记录"));
-        check(!Query.span(day,"打卡结果",map).contains("上班成功"));
+        check(Query.span(day,"结果 昨天",map).contains("上班成功"));
+        check(Query.span(day,"结果 本周",map).contains("2026-12-28"));
+        check(!Query.span(day,"结果 本周",map).contains("2026-12-27"));
+        check(Query.span(day,"结果",map).contains("没有本机任务记录"));
+        check(!Query.span(day,"结果",map).contains("上班成功"));
         check(!Query.result("UNKNOWN").contains("成功"));
         Mail.Notice n=new Mail.Notice("状态","电量 50%\n网络",now);
         check(n.body.contains("电量 50%\r\n网络") && n.body.endsWith(Query.HELP.replace("\n","\r\n")));

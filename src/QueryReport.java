@@ -84,7 +84,7 @@ final class QueryReport {
         }
         return text;
     }
-    private static String plan(Context c){
+    static String plan(Context c){
         SharedPreferences p=Schedule.prefs(c);
         StringBuilder b=new StringBuilder(p.getBoolean("armed",false)?"计划已开启":"计划已关闭");
         b.append("\n每周");
@@ -100,19 +100,14 @@ final class QueryReport {
     }
     static String render(Context c,String cmd){
         switch(cmd){
-            case "状态":return battery(c)+"\n"+network(c)+"\n"+diagnostic(c)+"\n"+plan(c)+"\n\n"+render(c,"打卡结果");
-            case "电量":return battery(c);
-            case "网络":return network(c);
-            case "诊断":return diagnostic(c)+"\n"+plan(c);
-            case "设置打卡时间":case "计划":return plan(c);
-            case "版本":return versions(c);
-            case "休假":
+            case "状态":
                 Set<String> dates=Schedule.excluded(c);
-                return dates.isEmpty()?"没有设置不打卡日期":"不打卡日期\n"+android.text.TextUtils.join("\n",dates);
-            case "打卡结果":case "实际打卡时间":return today(c);
-            case "昨天":case "本周":
+                String skipped=dates.isEmpty()?"无":android.text.TextUtils.join("、",dates);
+                return plan(c)+"\n不打卡日期　"+skipped+"\n\n"+snapshot(c)+"\n\n"+
+                    battery(c)+" · "+network(c)+"\n"+diagnostic(c)+"\n"+versions(c);
+            case "结果":return today(c);
+            case "结果 昨天":case "结果 本周":
                 return Query.span(Calendar.getInstance(),cmd,history(c).getAll());
-            case "帮助":return "用绑定的 QQ 账号私聊发送一条指令，结果会发到已保存的邮箱。";
             default:throw new IllegalArgumentException();
         }
     }

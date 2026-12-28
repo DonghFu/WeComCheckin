@@ -20,7 +20,7 @@ public final class QueryActivity extends PanelActivity {
         setUpPanel();
         text("打卡助手    /    远程查询",12,GREEN,true);
         text("QQ 查询 · 邮箱回复",24,INK,true);
-        text("查询结果只发往已保存的邮箱。「打卡结果」和「实际打卡时间」会唤醒手机打开企微统计，请关闭企微快捷打卡。",15,MUTED,false);
+        text("查询结果只发往已保存的邮箱。「结果」和「打卡重试」会唤醒手机打开企微统计，请关闭企微快捷打卡。",15,MUTED,false);
         section("1   连接通知");
         access=text("",15,GREEN,true);
         text("系统授权范围包含其他应用的通知。本功能只处理手机 QQ 的新通知，不保存聊天原文。请在 QQ 开启私聊通知和消息预览。",14,MUTED,false);
@@ -30,7 +30,7 @@ public final class QueryActivity extends PanelActivity {
         });
         section("2   绑定并查询");
         state=text("",15,GREEN,true);
-        text("只接收绑定显示名发来的指令。用大号私聊小号，直接发送 #电量 或 #打卡结果。无需查询码。",14,MUTED,false);
+        text("只接收绑定显示名发来的指令。用大号私聊小号，直接发送 状态 或 结果。无需查询码。",14,MUTED,false);
         start=button("开启 QQ 查询",true,v->{
             if(!MailStore.prefs(this).contains("account")){toast("请先保存邮箱设置");return;}
             if(!QqListener.connected){toast("请先允许通知使用权，等待服务连接");return;}
@@ -71,7 +71,7 @@ public final class QueryActivity extends PanelActivity {
         text("同名联系人也可能提交打卡或改时间。仅支持每天两次的计划。重试先查今日统计，已有记录就回报时间。改时间会立即重新安排闹钟，停用中的计划保持停用。",14,MUTED,false);
         section("最近查询");
         status=text("",15,INK,false);
-        section("口令说明");
+        section("五组指令");
         text(Query.HELP,15,INK,false);
         text("QQ 通知无法验证真实号码，请保护好收件邮箱。请间隔 15 秒发送，每小时最多 30 次。重新保存邮箱后需要重新开启。",14,MUTED,false);
         button("返回主页",false,v->finish());

@@ -82,9 +82,9 @@ public final class QqListener extends NotificationListenerService {
                 return;
             }
             if(!p.getBoolean("controls",false))response="手机未允许 QQ 启停，未改变计划";
-            else response=Schedule.control(this,command.equals("启动自动打卡"));
+            else response=Schedule.control(this,command.equals(Query.ON));
         }
-        if(command.equals("打卡结果") || command.equals("实际打卡时间")){
+        if(command.equals("结果")){
             StatsSync.request(this,command);
         }else MailJob.query(this,command,now,response);
     }

@@ -36,7 +36,7 @@ public final class MailJob extends JobService {
         data.putString("revision",p.getString("revision",""));
         data.putString("session",QqListener.prefs(c).getString("session",""));
         data.putString("query",command);
-        data.putString("report",Query.control(command)?response+"\n\n"+QueryReport.render(c,"计划"):
+        data.putString("report",Query.control(command)?response+"\n\n"+QueryReport.plan(c):
             (response.isEmpty()?"":response+"\n")+QueryReport.render(c,command));
         data.putLong("at",now);
         deliverNow(c,data);
