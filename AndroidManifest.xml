@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.donghfu.checkin" android:versionCode="3" android:versionName="1.2.0">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <queries><package android:name="com.tencent.wework"/></queries>
+    <application android:usesCleartextTraffic="false" android:label="打卡助手 · 兼容版" android:allowBackup="false" android:icon="@drawable/icon" android:theme="@style/App">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".MailActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <service android:name=".MailJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+        <activity android:name=".WakeActivity" android:exported="false"
+            android:taskAffinity="io.github.donghfu.checkin.wake" android:excludeFromRecents="true"/>
+        <service android:name=".CheckService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/service"/>
+        </service>
+        <receiver android:name=".Schedule" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

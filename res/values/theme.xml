@@ -1,0 +1,7 @@
+<resources>
+<string name="description">仅在你启动检查或启用的时段内识别企业微信页面。检查模式不点击，定时任务可点击打卡。所有识别在设备上完成。</string>
+<style name="App" parent="android:style/Theme.Material.Light.NoActionBar">
+<item name="android:colorAccent">#006854</item><item name="android:windowBackground">#F3F6F5</item>
+<item name="android:windowLightStatusBar">true</item><item name="android:statusBarColor">#F3F6F5</item>
+</style>
+</resources>
