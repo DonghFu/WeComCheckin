@@ -23,8 +23,10 @@ public class Schedule extends BroadcastReceiver {
     }
     static void result(Context c,int direction,Mail.Outcome outcome,String msg){
         status(c,msg);
-        if(direction!=0 && prefs(c).getBoolean("armed",false) && todayAllowed(c))
+        if(direction!=0 && prefs(c).getBoolean("armed",false) && todayAllowed(c)){
+            QueryReport.record(c,direction,outcome,msg);
             MailJob.enqueue(c,direction,outcome,msg);
+        }
     }
     static void failed(Context c,int direction,String msg){
         result(c,direction,Mail.Outcome.FAILED,msg);

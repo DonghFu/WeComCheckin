@@ -5,5 +5,5 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 javac -encoding UTF-8 -d "$TMP" src/Rules.java src/WeComPage.java \
   tests/fixtures/android/graphics/Rect.java tests/fixtures/android/view/accessibility/AccessibilityNodeInfo.java src/WakePolicy.java src/CalendarPlan.java \
-  tests/fixtures/android/util/Base64.java src/Mail.java tests/*.java
-for test in RulesTest PageTest WakePolicyTest CalendarTest MailTest; do java -cp "$TMP" "io.github.donghfu.checkin.$test"; done
+  tests/fixtures/android/util/Base64.java src/Mail.java src/Query.java tests/*.java
+for test in RulesTest PageTest WakePolicyTest CalendarTest MailTest QueryTest; do java -cp "$TMP" "io.github.donghfu.checkin.$test"; done

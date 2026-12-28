@@ -41,6 +41,11 @@ final class Mail {
     enum Outcome { SUCCESS, FAILED, UNKNOWN, TEST }
     static final class Notice {
         final String subject,body;
+        Notice(String query,String report,long at){
+            String stamp=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.CHINA).format(new Date(at));
+            subject="打卡助手 · 查询"+query;
+            body="查询时间 "+stamp+"\r\n\r\n"+report.replace("\n","\r\n");
+        }
         Notice(Outcome outcome,int direction,String detail,long at){
             String stamp=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.CHINA).format(new Date(at));
             if(outcome==Outcome.TEST){
