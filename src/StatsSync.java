@@ -18,7 +18,7 @@ final class StatsSync {
     private final Runnable poll=this::check;
     private final long deadline=SystemClock.elapsedRealtime()+26000;
     private boolean seen,tabSent,daySent,workSent,entrySent;
-    private long selected;
+    private long selected,received;
     private int scrolls;
     private String sample="",hint="未找到企业微信";
     private StatsSync(Context c,String cmd,Punch run,boolean precheck){
@@ -30,7 +30,12 @@ final class StatsSync {
         restore=!c.getSystemService(PowerManager.class).isInteractive();
     }
     static void request(Context c,String cmd){
-        start(c,new StatsSync(c,cmd,null,false));
+        request(c,cmd,System.currentTimeMillis());
+    }
+    static void request(Context c,String cmd,long at){
+        StatsSync sync=new StatsSync(c,cmd,null,false);
+        sync.received=at;
+        start(c,sync);
     }
     static void precheck(Context c,Punch retry){
         start(c,new StatsSync(c,null,retry,true));
@@ -39,7 +44,7 @@ final class StatsSync {
         CheckService s=CheckService.live;
         long next=Schedule.prefs(c).getLong("next",0);
         if(s==null){sync.reject("无障碍服务未连接");return;}
-        if(active!=null || WakeActivity.busy() || s.busy() ||
+        if(active!=null || QqReply.busy() || WakeActivity.busy() || s.busy() ||
                 (next>0 && Math.abs(next-sync.started)<(sync.before?105000:60000))){
             sync.reject("有其他任务或即将到达打卡时间");return;
         }
@@ -49,7 +54,7 @@ final class StatsSync {
     }
     private void reject(String why){
         if(before)MailJob.query(context,task.command,task.planned,why+"，未重试");
-        else reply(why);
+        else reply(why,false);
     }
     static void afterPunch(CheckService s,Punch run){
         s.stop();
@@ -166,16 +171,17 @@ final class StatsSync {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
             catch(RuntimeException ignored){}
         }
-        reply(error);
+        if(reply(error,sleep || restore))return;
         if(s!=null && seen && (sleep || restore) && !s.locked()){
             String result=s.restoreScreen();
             Log.i("CheckinStats","统计结束"+result);
         }
     }
-    private void reply(String error){
+    private boolean reply(String error,boolean sleep){
         String label=error.isEmpty()?"已刷新企微今日统计":"刷新失败 · "+error+"，以下仅供参考（缓存）";
         Schedule.status(context,label);
         if(query!=null && QqListener.enabled(context) && session.equals(QqListener.prefs(context).getString("session","")))
-            MailJob.query(context,query,started,label);
+            return MailJob.query(context,query,received,label,sleep);
+        return false;
     }
 }

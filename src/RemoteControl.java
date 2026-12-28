@@ -27,7 +27,7 @@ final class RemoteControl {
         String response;
         if(!allowed(c,session))response="请在助手的 QQ 设置中允许重试打卡和调整时间";
         else if(!pair)response="仅支持每天上午上班、下午下班两个时段，请在手机检查计划";
-        else if(WakeActivity.busy() || StatsSync.active!=null || (CheckService.live!=null && CheckService.live.busy()))
+        else if(QqReply.busy() || WakeActivity.busy() || StatsSync.active!=null || (CheckService.live!=null && CheckService.live.busy()))
             response="已有任务正在运行，本次未执行，请稍后重发";
         else if(Remote.edit(command))response=change(c,command,times);
         else if(!p.getBoolean("armed",false))response="自动打卡已停止，未执行重试";

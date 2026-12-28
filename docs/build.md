@@ -27,11 +27,11 @@ unset SIGNING_PASS
 
 ## 校验发行包
 
-将同一版本的 APK 和 .sha256 文件放在同一目录，运行以下命令校验 1.8.0。
+将同一版本的 APK 和 .sha256 文件放在同一目录，运行以下命令校验 1.9.0。
 
 ```bash
-shasum -a 256 -c AutoCheckin-Compat-1.8.0.apk.sha256
-"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs AutoCheckin-Compat-1.8.0.apk
+shasum -a 256 -c AutoCheckin-Compat-1.9.0.apk.sha256
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs AutoCheckin-Compat-1.9.0.apk
 ```
 
 应用 ID 为 `io.github.donghfu.checkin`。本仓库发行包的签名证书 SHA-256 指纹为 `27b1fe664e65857527a6761c507e2a96709716d41c5389d3506a55ad41de1aa7`。自行签名的 APK 无法覆盖安装使用其他签名的版本。

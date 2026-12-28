@@ -17,7 +17,12 @@ public final class QqListener extends NotificationListenerService {
         return p.contains("session") && p.contains("sender") && p.getString("revision","").equals(MailStore.prefs(c).getString("revision","missing"))
             && MailStore.prefs(c).contains("account");
     }
+    static boolean matches(Context c,String title){
+        SharedPreferences p=prefs(c);
+        return Query.matchesSender(p.getString("sender",null),fingerprint(p.getString("session",""),title));
+    }
     static void enable(Context c,String title){
+        QqReply.cancel();
         String session=UUID.randomUUID().toString();
         prefs(c).edit().clear().putString("sender",fingerprint(session,title))
             .putString("session",session)
@@ -35,8 +40,8 @@ public final class QqListener extends NotificationListenerService {
         }catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
     @Override public void onListenerConnected(){migrate(this);connected=true;}
-    @Override public void onListenerDisconnected(){connected=false;}
-    @Override public void onDestroy(){connected=false;super.onDestroy();}
+    @Override public void onListenerDisconnected(){QqReply.cancel();connected=false;}
+    @Override public void onDestroy(){QqReply.cancel();connected=false;super.onDestroy();}
     @Override public void onNotificationPosted(StatusBarNotification item){
         if(item==null || !Query.PACKAGE.equals(item.getPackageName()) || !enabled(this))return;
         try{receive(item);}catch(RuntimeException ignored){
@@ -65,8 +70,7 @@ public final class QqListener extends NotificationListenerService {
         CharSequence title=b.getCharSequence(Notification.EXTRA_TITLE);
         String sender=Query.sender(title==null?null:title.toString());
         if(sender.isEmpty())return;
-        String hash=fingerprint(p.getString("session",""),sender);
-        if(!Query.matchesSender(p.getString("sender",null),hash))return;
+        if(!matches(this,sender))return;
         long start=p.getLong("start",0);
         int count=p.getInt("count",0);
         if(now-start>=3600000L){start=now;count=0;}
@@ -74,6 +78,7 @@ public final class QqListener extends NotificationListenerService {
         // Reserve the notification before scheduling. Never read stored notifications on reconnect.
         p.edit().putLong("post",post).putLong("sent",now)
             .putLong("start",start).putInt("count",count+1).putString("last",command).apply();
+        QqReply.capture(this,n.contentIntent,command,now);
         String response="";
         if(control){
             p.edit().putLong("lastControl",n.when).putString("previousControl",command).apply();
@@ -85,7 +90,7 @@ public final class QqListener extends NotificationListenerService {
             else response=Schedule.control(this,command.equals(Query.ON));
         }
         if(command.equals("结果")){
-            StatsSync.request(this,command);
+            StatsSync.request(this,command,now);
         }else MailJob.query(this,command,now,response);
     }
 }

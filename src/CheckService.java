@@ -31,7 +31,7 @@ public final class CheckService extends AccessibilityService {
     @Override protected void onServiceConnected(){live=this;}
     @Override public void onDestroy(){
         if(deadline!=0)finish("服务已断开，本次任务结束");
-        if(live==this){WakeActivity.serviceLost();live=null;if(StatsSync.active!=null)StatsSync.active.fail("无障碍已断开");}
+        if(live==this){QqReply.cancel();WakeActivity.serviceLost();live=null;if(StatsSync.active!=null)StatsSync.active.fail("无障碍已断开");}
         super.onDestroy();
     }
     @Override public void onInterrupt(){if(deadline!=0)finish("服务中断，已停止");}
@@ -66,7 +66,7 @@ public final class CheckService extends AccessibilityService {
         int requested=run==null?0:run.direction;
         CheckService s=live;
         if(s==null){Schedule.failed(c,run,"无障碍服务未连接，未执行"); return;}
-        if(s.deadline!=0 || WakeActivity.busy() || StatsSync.active!=null){Schedule.failed(c,run,"已有任务，本次跳过"); return;}
+        if(s.deadline!=0 || QqReply.busy() || WakeActivity.busy() || StatsSync.active!=null){Schedule.failed(c,run,"已有任务，本次跳过"); return;}
         if(s.locked()){Schedule.failed(c,run,"设备锁屏或息屏，已跳过");return;}
         s.run=run;
         s.direction=requested;

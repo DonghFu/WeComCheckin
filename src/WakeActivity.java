@@ -17,14 +17,15 @@ public final class WakeActivity extends Activity {
     private static final class Attempt {
         final Punch run;
         final StatsSync sync;
+        final QqReply reply;
         final boolean test;
         final long end=SystemClock.elapsedRealtime()+LIMIT;
         final Context context;
         boolean off;
-        Attempt(Context c,Punch run,StatsSync sync){
+        Attempt(Context c,Punch run,StatsSync sync,QqReply reply){
             context=c.getApplicationContext();
             this.run=run;
-            this.sync=sync;this.test=run==null && sync==null;
+            this.sync=sync;this.reply=reply;this.test=run==null && sync==null && reply==null;
             off=!c.getSystemService(PowerManager.class).isInteractive();
         }
         WakePolicy.Action state(boolean started, boolean sent){
@@ -38,11 +39,13 @@ public final class WakeActivity extends Activity {
             if (pending!=this) return;
             pending=null;
             main.removeCallbacks(timeout);
-            if(sync!=null)sync.fail(cause);
+            if(reply!=null)reply.finish(cause);
+            else if(sync!=null)sync.fail(cause);
             else if(test)status(cause);
             else Schedule.failed(context,run,cause);
         }
         void status(String text){
+            if(reply!=null){Log.i("CompatWake","QQ 回复 · "+text);return;}
             String result=(sync!=null?"统计查询 · ":test?"唤醒测试 · ":"定时任务 · ")+text;
             Log.i("CompatWake",result);
             Schedule.status(context,result);
@@ -51,6 +54,7 @@ public final class WakeActivity extends Activity {
             if (pending!=this) return;
             pending=null;
             main.removeCallbacks(timeout);
+            if(reply!=null){reply.launch();return;}
             if(sync!=null){sync.open();return;}
             if(test){
                 String restore=off && CheckService.live!=null ? CheckService.live.sleepIfEnabled() : "";
@@ -68,7 +72,7 @@ public final class WakeActivity extends Activity {
     }
     static void cancel(){
         if(pending!=null){
-            if(pending.sync!=null){pending.fail("已取消");return;}
+            if(pending.sync!=null || pending.reply!=null){pending.fail("已取消");return;}
             main.removeCallbacks(pending.timeout);
             pending.status("已取消");
             pending=null;
@@ -76,20 +80,24 @@ public final class WakeActivity extends Activity {
     }
     static boolean busy(){return pending!=null;}
     static void forStats(Context c,StatsSync sync){
-        launch(c,null,sync);
+        launch(c,null,sync,null);
     }
     static void start(Context c,Punch run){
         if(StatsSync.active!=null){Schedule.failed(c,run,"正在同步统计，已跳过");return;}
-        launch(c,run,null);
+        launch(c,run,null,null);
     }
-    private static void launch(Context c,Punch run,StatsSync sync){
+    static void forReply(Context c,QqReply reply){
+        launch(c,null,null,reply);
+    }
+    private static void launch(Context c,Punch run,StatsSync sync,QqReply reply){
         CheckService s=CheckService.live;
         if(s==null || pending!=null || s.busy()){
             String cause=s==null?"无障碍服务未连接，未执行":"已有任务，本次跳过";
-            if(sync!=null)sync.fail(cause);else Schedule.failed(c,run,cause);
+            if(reply!=null)reply.finish(cause);
+            else if(sync!=null)sync.fail(cause);else Schedule.failed(c,run,cause);
             return;
         }
-        Attempt a=new Attempt(c,run,sync);
+        Attempt a=new Attempt(c,run,sync,reply);
         pending=a;
         WakePolicy.Action action=a.state(false,false);
         if(action==WakePolicy.Action.READY){a.complete();return;}
@@ -120,7 +128,7 @@ public final class WakeActivity extends Activity {
         message.setTextSize(19);
         message.setTextColor(0xffe2f5ed);
         message.setBackgroundColor(0xff12382e);
-        message.setText(current.sync!=null?"正在只读刷新企微统计":current.test?"正在测试唤醒\n不会打开企业微信":"打卡助手\n正在确认屏幕状态");
+        message.setText(current.reply!=null?"正在回复 QQ 私聊":current.sync!=null?"正在只读刷新企微统计":current.test?"正在测试唤醒\n不会打开企业微信":"打卡助手\n正在确认屏幕状态");
         setContentView(message);
     }
     @Override public void onResume(){

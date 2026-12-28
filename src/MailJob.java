@@ -30,7 +30,10 @@ public final class MailJob extends JobService {
         data.putLong("at",System.currentTimeMillis());
         deliverNow(c,data);
     }
-    static void query(Context c,String command,long now,String response){
+    static boolean query(Context c,String command,long now,String response){
+        return query(c,command,now,response,false);
+    }
+    static boolean query(Context c,String command,long now,String response,boolean restore){
         SharedPreferences p=MailStore.prefs(c);
         PersistableBundle data=new PersistableBundle();
         data.putString("revision",p.getString("revision",""));
@@ -40,6 +43,7 @@ public final class MailJob extends JobService {
             (response.isEmpty()?"":response+"\n")+QueryReport.render(c,command));
         data.putLong("at",now);
         deliverNow(c,data);
+        return QqReply.deliver(c,command,now,data.getString("report"),restore);
     }
     // Use the already running service for immediate delivery before the device sleeps.
     private static void deliverNow(Context c,PersistableBundle data){

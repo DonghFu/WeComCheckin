@@ -2,5 +2,5 @@
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
     android:accessibilityFeedbackType="feedbackGeneric" android:notificationTimeout="160"
     android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
-    android:canRetrieveWindowContent="true" android:packageNames="com.tencent.wework"
+    android:canRetrieveWindowContent="true" android:packageNames="com.tencent.wework,com.tencent.mobileqq"
     android:description="@string/description"/>

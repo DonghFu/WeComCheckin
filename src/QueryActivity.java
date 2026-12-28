@@ -11,7 +11,7 @@ import java.util.*;
 public final class QueryActivity extends PanelActivity {
     private TextView access,state,status;
     private Button start,stop;
-    private CheckBox controls,actions;
+    private CheckBox controls,actions,reply;
     private final Handler handler=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -19,8 +19,8 @@ public final class QueryActivity extends PanelActivity {
         QqListener.migrate(this);
         setUpPanel();
         text("打卡助手    /    远程查询",12,GREEN,true);
-        text("QQ 查询 · 邮箱回复",24,INK,true);
-        text("查询结果只发往已保存的邮箱。「结果」和「打卡重试」会唤醒手机打开企微统计，请关闭企微快捷打卡。",15,MUTED,false);
+        text("QQ 与邮箱回复",24,INK,true);
+        text("结果始终发往已保存的邮箱，可同时回复 QQ 私聊。「结果」和「打卡重试」会唤醒手机打开企微统计，请关闭企微快捷打卡。",15,MUTED,false);
         section("1   连接通知");
         access=text("",15,GREEN,true);
         text("系统授权范围包含其他应用的通知。本功能只处理手机 QQ 的新通知，不保存聊天原文。请在 QQ 开启私聊通知和消息预览。",14,MUTED,false);
@@ -45,7 +45,18 @@ public final class QueryActivity extends PanelActivity {
                     QqListener.enable(this,name);refresh();
                 }).show();
         });
-        stop=button("关闭并清除绑定",false,v->{QqListener.prefs(this).edit().clear().apply();refresh();});
+        stop=button("关闭并清除绑定",false,v->{QqReply.cancel();QqListener.prefs(this).edit().clear().apply();refresh();});
+        reply=new CheckBox(this);
+        reply.setText("同时在 QQ 私聊回复指令结果");
+        reply.setTextColor(INK);reply.setTextSize(16);
+        reply.setOnClickListener(v->{
+            boolean on=reply.isChecked();
+            if(!on)QqReply.cancel();
+            QqListener.prefs(this).edit().putBoolean("reply",on).remove("qqDelivery").apply();
+            refresh();
+        });
+        card.addView(reply,new LinearLayout.LayoutParams(-1,dp(54)));
+        text("开启后会唤醒手机并通过原通知打开 QQ，核对显示名和最新指令后自动发送。无法核验 QQ 号码，同名联系人可能收到结果。请使用独特备注。定时任务只发邮件。",14,MUTED,false);
         section("3   远程启停");
         controls=new CheckBox(this);
         controls.setText("允许 QQ 启动和停止自动打卡");
@@ -82,6 +93,8 @@ public final class QueryActivity extends PanelActivity {
         boolean active=QqListener.enabled(this);
         access.setText((QqListener.connected?"通知服务已连接":"通知服务未连接")+"  ·  "+
             (MailStore.prefs(this).contains("account")?"已设置邮箱":"请先设置邮箱"));
+        reply.setEnabled(active);
+        reply.setChecked(active && p.getBoolean("reply",false));
         actions.setEnabled(active);
         actions.setChecked(active && p.getBoolean("actions",false));
         controls.setEnabled(active);
@@ -90,7 +103,7 @@ public final class QueryActivity extends PanelActivity {
         start.setText(active?"更换绑定显示名":"绑定显示名并开启");
         stop.setVisibility(p.contains("session")?View.VISIBLE:View.GONE);
         status.setText(p.contains("last")?String.format(Locale.CHINA,"%1$tm/%1$td %1$tR  %2$s\n%3$s",
-            p.getLong("sent",0),p.getString("last",""),p.getString("delivery","等待发送")):"还没有查询记录");
+            p.getLong("sent",0),p.getString("last",""),p.getString("delivery","等待发送")+(reply.isChecked()?"\nQQ · "+p.getString("qqDelivery","等待新指令"):"")):"还没有查询记录");
     }
     private final Runnable tick=new Runnable(){public void run(){refresh();handler.postDelayed(this,1200);}};
     @Override public void onResume(){super.onResume();tick.run();}

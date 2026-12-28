@@ -24,15 +24,14 @@ public class Schedule extends BroadcastReceiver {
     static void result(Context c,Punch run,Mail.Outcome outcome,String msg){
         if(run!=null && run.remote()){
             CheckService service=CheckService.live;
-            if(service!=null && !service.locked() && service.wecomForeground() &&
-                (run.restore || prefs(c).getBoolean("sleepStats",false) ||
-                (outcome==Mail.Outcome.SUCCESS && prefs(c).getBoolean("sleepAfter",false))))
-                msg+=service.restoreScreen();
+            boolean sleep=run.restore || prefs(c).getBoolean("sleepStats",false) ||
+                (outcome==Mail.Outcome.SUCCESS && prefs(c).getBoolean("sleepAfter",false));
             status(c,msg);
             String detail=run.details(outcome.name(),msg);
             QueryReport.record(c,run,detail);
-            if(QqListener.enabled(c) && run.session.equals(QqListener.prefs(c).getString("session","")))
-                MailJob.query(c,run.command,run.planned,NAMES[run.slot]+" · "+detail);
+            if(QqListener.enabled(c) && run.session.equals(QqListener.prefs(c).getString("session","")) &&
+                MailJob.query(c,run.command,run.planned,NAMES[run.slot]+" · "+detail,sleep))return;
+            if(sleep && service!=null && !service.locked() && service.wecomForeground())service.restoreScreen();
             return;
         }
         status(c,msg);

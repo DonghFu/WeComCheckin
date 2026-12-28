@@ -76,7 +76,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.8",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.9",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
@@ -107,7 +107,7 @@ public class MainActivity extends PanelActivity {
         section("邮件通知");
         mail=text("",14,MUTED,false);
         button("设置邮箱和测试发信",false,v->startActivity(new Intent(this,MailActivity.class)));
-        button("QQ 查询 · 邮箱回复",false,v->startActivity(new Intent(this,QueryActivity.class)));
+        button("QQ 与邮箱回复",false,v->startActivity(new Intent(this,QueryActivity.class)));
         section("息屏唤醒");
         text("到点尝试唤醒无密码设备。需要验证时跳过。测试只唤醒屏幕，不打开企微。",14,MUTED,false);
         trial=button("15 秒后测试唤醒",false,v->{
