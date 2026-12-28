@@ -14,18 +14,7 @@ final class Punch {
     }
     static final String TIME="(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?";
     static final Pattern CLOCK=Pattern.compile("^("+TIME+")$");
-    private static final Pattern EXPLICIT=Pattern.compile("^(上班|下班)(?:打卡成功|打卡正常|正常|打卡时间|打卡于|实际打卡时间)[:]?("+TIME+")$");
-    private static final Pattern REVERSE=Pattern.compile("^("+TIME+")(上班|下班)(?:打卡成功|打卡正常|正常)$");
     static String compact(String text){return text.replace('：',':').replace(" ","").replace("·","").replace("\n","");}
-    static String extract(String text,int direction){
-        String label=direction==1?"上班":"下班";
-        String clean=compact(text);
-        Matcher m=EXPLICIT.matcher(clean);
-        if(m.matches() && label.equals(m.group(1)))return m.group(2);
-        m=REVERSE.matcher(clean);
-        if(m.matches() && label.equals(m.group(2)))return m.group(1);
-        return "";
-    }
     static String hm(int minutes){return String.format(Locale.ROOT,"%02d:%02d",minutes/60,minutes%60);}
     static String clock(long time){return String.format(Locale.ROOT,"%tT",time);}
     String details(String outcome,String reason){

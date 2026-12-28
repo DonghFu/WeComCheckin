@@ -20,7 +20,7 @@ public final class QueryActivity extends PanelActivity {
         setUpPanel();
         text("打卡助手    /    远程查询",12,GREEN,true);
         text("QQ 查询 · 邮箱回复",24,INK,true);
-        text("查询结果仅发往已保存的邮箱。可单独授权 QQ 启停定时计划。",15,MUTED,false);
+        text("查询结果只发往已保存的邮箱。「打卡结果」和「实际打卡时间」会唤醒手机打开企微统计，请关闭企微快捷打卡。",15,MUTED,false);
         section("1   连接通知");
         access=text("",15,GREEN,true);
         text("系统授权范围包含其他应用的通知。本功能只处理手机 QQ 的新通知，不保存聊天原文。请在 QQ 开启私聊通知和消息预览。",14,MUTED,false);

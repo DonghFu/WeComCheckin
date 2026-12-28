@@ -16,14 +16,15 @@ public final class WakeActivity extends Activity {
     private Attempt current;
     private static final class Attempt {
         final Punch run;
+        final StatsSync sync;
         final boolean test;
         final long end=SystemClock.elapsedRealtime()+LIMIT;
         final Context context;
         boolean off;
-        Attempt(Context c,Punch run){
+        Attempt(Context c,Punch run,StatsSync sync){
             context=c.getApplicationContext();
             this.run=run;
-            this.test=run==null;
+            this.sync=sync;this.test=run==null && sync==null;
             off=!c.getSystemService(PowerManager.class).isInteractive();
         }
         WakePolicy.Action state(boolean started, boolean sent){
@@ -37,11 +38,12 @@ public final class WakeActivity extends Activity {
             if (pending!=this) return;
             pending=null;
             main.removeCallbacks(timeout);
-            if(test)status(cause);
+            if(sync!=null)sync.fail(cause);
+            else if(test)status(cause);
             else Schedule.failed(context,run,cause);
         }
         void status(String text){
-            String result=(test?"唤醒测试 · ":"定时任务 · ")+text;
+            String result=(sync!=null?"统计查询 · ":test?"唤醒测试 · ":"定时任务 · ")+text;
             Log.i("CompatWake",result);
             Schedule.status(context,result);
         }
@@ -49,6 +51,7 @@ public final class WakeActivity extends Activity {
             if (pending!=this) return;
             pending=null;
             main.removeCallbacks(timeout);
+            if(sync!=null){sync.open();return;}
             if(test){
                 String restore=off && CheckService.live!=null ? CheckService.live.sleepIfEnabled() : "";
                 status(off?"息屏唤醒成功，已确认解锁，未打开企微"+restore:"屏幕原本已亮，未验证息屏唤醒");
@@ -65,17 +68,28 @@ public final class WakeActivity extends Activity {
     }
     static void cancel(){
         if(pending!=null){
+            if(pending.sync!=null){pending.fail("已取消");return;}
             main.removeCallbacks(pending.timeout);
             pending.status("已取消");
             pending=null;
         }
     }
     static boolean busy(){return pending!=null;}
+    static void forStats(Context c,StatsSync sync){
+        launch(c,null,sync);
+    }
     static void start(Context c,Punch run){
+        if(StatsSync.active!=null){Schedule.failed(c,run,"正在同步统计，已跳过");return;}
+        launch(c,run,null);
+    }
+    private static void launch(Context c,Punch run,StatsSync sync){
         CheckService s=CheckService.live;
-        if(s==null){Schedule.failed(c,run,"无障碍服务未连接，未执行");return;}
-        if(pending!=null || s.busy()){Schedule.failed(c,run,"已有任务，本次跳过");return;}
-        Attempt a=new Attempt(c,run);
+        if(s==null || pending!=null || s.busy()){
+            String cause=s==null?"无障碍服务未连接，未执行":"已有任务，本次跳过";
+            if(sync!=null)sync.fail(cause);else Schedule.failed(c,run,cause);
+            return;
+        }
+        Attempt a=new Attempt(c,run,sync);
         pending=a;
         WakePolicy.Action action=a.state(false,false);
         if(action==WakePolicy.Action.READY){a.complete();return;}
@@ -106,7 +120,7 @@ public final class WakeActivity extends Activity {
         message.setTextSize(19);
         message.setTextColor(0xffe2f5ed);
         message.setBackgroundColor(0xff12382e);
-        message.setText(current.test?"正在测试唤醒\n不会打开企业微信":"打卡助手\n正在确认屏幕状态");
+        message.setText(current.sync!=null?"正在只读刷新企微统计":current.test?"正在测试唤醒\n不会打开企业微信":"打卡助手\n正在确认屏幕状态");
         setContentView(message);
     }
     @Override public void onResume(){

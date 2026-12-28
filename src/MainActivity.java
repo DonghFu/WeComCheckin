@@ -13,7 +13,8 @@ import java.util.Locale;
 
 public class MainActivity extends PanelActivity {
     private SharedPreferences prefs;
-    private TextView mail;
+    private TextView mail,stats;
+    private Button refreshStats;
     private TextView skipped;
     private TextView service,summary,details,next;
     private Button arm,disarm,check,trial;
@@ -74,13 +75,28 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.4",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.5",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
         arm=button("启动自动打卡",true,v->startPlan());
         disarm=button("停止自动打卡",false,v->change(false));
         text("只控制后续计划，不会立即打卡。停止后保留已设置的时间。",14,MUTED,false);
+        section("今日打卡结果");
+        stats=text("",15,INK,false);
+        refreshStats=button("只读刷新企微统计",false,v->{
+            StatsSync.request(this,null);
+            show();
+        });
+        text("只读取统计日视图，不提交打卡。请关闭企微自身的快捷打卡。",14,MUTED,false);
+        if(Build.VERSION.SDK_INT>=28){
+            CheckBox after=new CheckBox(this);
+            after.setText("统计同步完成后自动息屏");
+            after.setTextSize(16);after.setTextColor(INK);
+            after.setChecked(prefs.getBoolean("sleepStats",false));
+            after.setOnCheckedChangeListener((v,b)->prefs.edit().putBoolean("sleepStats",b).apply());
+            card.addView(after,new LinearLayout.LayoutParams(-1,dp(50)));
+        }
         section("设备状态");
         service=text("",15,GREEN,true);
         summary=text("",14,MUTED,false);
@@ -166,6 +182,10 @@ public class MainActivity extends PanelActivity {
         return prefs.getLong("trial",0)>System.currentTimeMillis() || WakeActivity.busy();
     }
     private void show(){
+        boolean syncing=StatsSync.active!=null;
+        stats.setText(QueryReport.snapshot(this));
+        refreshStats.setEnabled(!syncing);
+        refreshStats.setText(syncing?"正在刷新统计…":"只读刷新企微统计");
         mail.setText(MailStore.summary(this));
         long left=prefs.getLong("trial",0)-System.currentTimeMillis();
         trial.setText(left>0?"取消测试（"+((left+999)/1000)+" 秒）":"15 秒后测试唤醒");

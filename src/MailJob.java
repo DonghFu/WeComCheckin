@@ -14,7 +14,7 @@ public final class MailJob extends JobService {
     private final Set<JobParameters> running=new HashSet<>();
     private static void delivery(Context c,PersistableBundle data,String text){
         SharedPreferences p=data.containsKey("query")?QqListener.prefs(c):MailStore.prefs(c);
-        if(data.containsKey("query") && p.getLong("sent",0)!=data.getLong("at"))return;
+        if(data.containsKey("query") && p.getLong("sent",0)>data.getLong("at"))return;
         p.edit().putString("delivery",
             String.format(Locale.CHINA,"%1$tm/%1$td %1$tR  %2$s",Calendar.getInstance(),text)).apply();
     }
@@ -28,7 +28,7 @@ public final class MailJob extends JobService {
         data.putString("reason",detail);
         data.putInt("direction",direction);
         data.putLong("at",System.currentTimeMillis());
-        submit(c,data);
+        deliverNow(c,data);
     }
     static void query(Context c,String command,long now,String response){
         SharedPreferences p=MailStore.prefs(c);
@@ -37,10 +37,12 @@ public final class MailJob extends JobService {
         data.putString("session",QqListener.prefs(c).getString("session",""));
         data.putString("query",command);
         data.putString("report",Query.control(command)?response+"\n\n"+QueryReport.render(c,"计划"):
-            QueryReport.render(c,command));
+            (response.isEmpty()?"":response+"\n")+QueryReport.render(c,command));
         data.putLong("at",now);
-        // This request is interactive. While the notification listener is bound, send
-        // on its worker rather than waiting for discretionary background scheduling.
+        deliverNow(c,data);
+    }
+    // Use the already running service for immediate delivery before the device sleeps.
+    private static void deliverNow(Context c,PersistableBundle data){
         Context app=c.getApplicationContext();
         if(app.getSystemService(ConnectivityManager.class).getActiveNetwork()==null){
             submit(app,data);
@@ -49,7 +51,7 @@ public final class MailJob extends JobService {
         PowerManager.WakeLock cpu=app.getSystemService(PowerManager.class)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"WeComCheckin:QueryMail");
         try{cpu.acquire(45000L);}catch(RuntimeException ignored){}
-        delivery(app,data,"正在发送查询结果");
+        delivery(app,data,"正在发送结果邮件");
         workers.execute(()->{
             try{
                 if(!current(app,data))return;

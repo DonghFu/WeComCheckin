@@ -14,10 +14,13 @@ public final class CheckService extends AccessibilityService {
     private boolean wasHere, submitted;
     private int priorResults;
     private Punch run;
-    private String priorTime;
-    private long confirmedAt;
+    private boolean leftStats;
     String sleepIfEnabled(){
         if(Build.VERSION.SDK_INT<28 || !Schedule.prefs(this).getBoolean("sleepAfter",false))return "";
+        return restoreScreen();
+    }
+    String restoreScreen(){
+        if(Build.VERSION.SDK_INT<28)return "，系统版本不支持息屏";
         try{
             if(performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN))return "，已请求息屏";
         }catch(RuntimeException ignored){}
@@ -28,7 +31,7 @@ public final class CheckService extends AccessibilityService {
     @Override protected void onServiceConnected(){live=this;}
     @Override public void onDestroy(){
         if(deadline!=0)finish("服务已断开，本次任务结束");
-        if(live==this){WakeActivity.serviceLost();live=null;}
+        if(live==this){WakeActivity.serviceLost();live=null;if(StatsSync.active!=null)StatsSync.active.fail("无障碍已断开");}
         super.onDestroy();
     }
     @Override public void onInterrupt(){if(deadline!=0)finish("服务中断，已停止");}
@@ -46,7 +49,7 @@ public final class CheckService extends AccessibilityService {
         stop();
         Schedule.result(this,run,outcome,msg);
     }
-    private boolean locked(){
+    boolean locked(){
         KeyguardManager k=getSystemService(KeyguardManager.class);
         return k.isDeviceLocked() || k.isKeyguardLocked() ||
             !getSystemService(PowerManager.class).isInteractive();
@@ -55,7 +58,7 @@ public final class CheckService extends AccessibilityService {
         int requested=run==null?0:run.direction;
         CheckService s=live;
         if(s==null){Schedule.failed(c,run,"无障碍服务未连接，未执行"); return;}
-        if(s.deadline!=0 || WakeActivity.busy()){Schedule.failed(c,run,"已有任务，本次跳过"); return;}
+        if(s.deadline!=0 || WakeActivity.busy() || StatsSync.active!=null){Schedule.failed(c,run,"已有任务，本次跳过"); return;}
         if(s.locked()){Schedule.failed(c,run,"设备锁屏或息屏，已跳过");return;}
         s.run=run;
         s.direction=requested;
@@ -63,7 +66,7 @@ public final class CheckService extends AccessibilityService {
         if(requested!=0 && !Schedule.todayAllowed(c)){Schedule.status(c,"当天无计划，已跳过");return;}
         s.wasHere=false;
         s.submitted=false;
-        s.confirmedAt=0;
+        s.leftStats=false;
         s.hint="未找到企业微信窗口";
         s.deadline=SystemClock.elapsedRealtime()+(requested==0 ? 90000 : 30000);
         if(requested==0) {
@@ -110,15 +113,15 @@ public final class CheckService extends AccessibilityService {
                 complete(Mail.Outcome.FAILED,"企微提示打卡失败，请核对记录");return;
             }
             if(p.needsAttention){finish("需要本人核对结果，未息屏");return;}
-            String observed=p.actualTime(direction);
-            if(!observed.isEmpty() && !observed.equals(priorTime))run.recorded=observed;
-            if(p.confirmedSince(priorResults,direction) && confirmedAt==0)confirmedAt=SystemClock.elapsedRealtime();
-            if(confirmedAt!=0){
-                long now=SystemClock.elapsedRealtime();
-                if(run.recorded.isEmpty() && now-confirmedAt<1800 && deadline-now>500)return;
-                String msg=(direction==1?"上班":"下班")+" · 已识别成功提示";
-                complete(Mail.Outcome.SUCCESS,msg+sleepIfEnabled());
+            if(p.stats.daily || p.confirmedSince(priorResults,direction) ||
+                (p.attendance && p.statsTab!=null && System.currentTimeMillis()-run.clicked>4500)){
+                StatsSync.afterPunch(this,run);
             }
+            return;
+        }
+        if(p.stats.daily){
+            if(!leftStats)leftStats=WeComPage.click(p.attendanceTab);
+            hint="未能从统计切回打卡页";
             return;
         }
         if(p.messages) {
@@ -130,7 +133,7 @@ public final class CheckService extends AccessibilityService {
             else if(steps<2 && p.entry==null && p.scroller!=null && scrolls++<3)
                 p.scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
         } else if(p.attendance) {
-            if(p.completed){complete(Mail.Outcome.UNKNOWN,"企微显示今日已完成，未重复操作");return;}
+            if(p.completed){StatsSync.afterPunch(this,run);return;}
             if(p.waiting){finish("未到企微允许的打卡时间");return;}
             if(p.needsAttention){finish("需要本人确认，已停止");return;}
             if(p.ambiguous){finish("多个可选按钮，已停止");return;}
@@ -138,7 +141,6 @@ public final class CheckService extends AccessibilityService {
             hint=p.range?"当前按钮与时段不匹配":"未确认打卡范围";
             if(p.button==null || p.direction!=direction) return;
             priorResults=p.resultBits();
-            priorTime=p.actualTime(direction);
             if(!WeComPage.click(p.button)){finish("点击未执行，请手动核对");return;}
             run.clicked=System.currentTimeMillis();
             submitted=true;

@@ -1,0 +1,149 @@
+package io.github.donghfu.checkin;
+
+import android.content.*;
+import android.os.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.util.Log;
+
+/** Separate read-only navigation. No interaction with a punch or update button. */
+final class StatsSync {
+    static StatsSync active;
+    private final Context context;
+    private final String query,session,date;
+    private final long started=System.currentTimeMillis();
+    private final Punch task;
+    private final boolean restore;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final Runnable poll=this::check;
+    private final long deadline=SystemClock.elapsedRealtime()+26000;
+    private boolean seen,tabSent,daySent,workSent,entrySent;
+    private long selected;
+    private int scrolls;
+    private String sample="",hint="未找到企业微信";
+    private StatsSync(Context c,String cmd,Punch run){
+        context=c.getApplicationContext();
+        query=cmd;task=run;
+        date=CalendarPlan.key(started);
+        session=QqListener.prefs(c).getString("session","");
+        restore=!c.getSystemService(PowerManager.class).isInteractive();
+    }
+    static void request(Context c,String cmd){
+        StatsSync sync=new StatsSync(c,cmd,null);
+        CheckService s=CheckService.live;
+        long next=Schedule.prefs(c).getLong("next",0);
+        if(s==null){sync.reply("无障碍服务未连接");return;}
+        if(active!=null || WakeActivity.busy() || s.busy() ||
+                (next>0 && Math.abs(next-sync.started)<60000)){
+            sync.reply("有其他任务或即将到达打卡时间");return;
+        }
+        active=sync;
+        Schedule.status(c,"正在只读刷新企微统计");
+        WakeActivity.forStats(c,sync);
+    }
+    static void afterPunch(CheckService s,Punch run){
+        s.stop();
+        StatsSync sync=new StatsSync(s,null,run);
+        active=sync;
+        Schedule.status(s,"正在核对企微统计");
+        sync.open();
+    }
+    void open(){
+        if(active!=this)return;
+        CheckService s=CheckService.live;
+        if(s==null || s.locked()){fail("无法唤醒或服务未连接");return;}
+        if(task==null){
+            Intent intent=s.getPackageManager().getLaunchIntentForPackage(Rules.PKG);
+            if(intent==null){fail("未安装企业微信");return;}
+            try{s.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+            catch(RuntimeException e){fail("无法打开企业微信");return;}
+        }
+        handler.postDelayed(poll,650);
+    }
+    private void check(){
+        if(active!=this)return;
+        CheckService s=CheckService.live;
+        if(s==null || s.locked()){fail("无障碍服务断开或屏幕已锁定");return;}
+        long now=SystemClock.elapsedRealtime();
+        if(now>deadline){fail(hint);return;}
+        if(!date.equals(CalendarPlan.key(System.currentTimeMillis()))){fail("日期已变化");return;}
+        try{
+            AccessibilityNodeInfo root=s.getRootInActiveWindow();
+            if(root!=null && Rules.PKG.contentEquals(String.valueOf(root.getPackageName()))){
+                seen=true;
+                read(WeComPage.read(root),now);
+            }else if(seen && root!=null){seen=false;fail("已离开企业微信");return;}
+        }catch(RuntimeException e){fail("无法读取统计页面");return;}
+        if(active==this)handler.postDelayed(poll,650);
+    }
+    private void read(WeComPage p,long now){
+        DailyStats d=p.stats;
+        if(d.daily){
+            hint="未确认今日日期或统计明细";
+            if(d.today==null || !d.sunday || !d.monthMatches){
+                if(d.dayTab!=null && !daySent){daySent=WeComPage.click(d.dayTab);}
+                return;
+            }
+            if(selected==0){
+                if(!WeComPage.click(d.today)){fail("无法选中今天");return;}
+                selected=now;return;
+            }
+            if(now-selected<1500 || !d.valid()){sample="";return;}
+            String result=d.summary();
+            if(!result.equals(sample)){sample=result;return;}
+            if(task!=null && d.forSlot(task.slot).actual.isEmpty() && now-selected<5500)return;
+            finish(d,"");return;
+        }
+        if(selected!=0){fail("已离开统计页");return;}
+        if(p.attendance){
+            hint="未找到统计标签";
+            if(!tabSent && p.statsTab!=null)tabSent=WeComPage.click(p.statsTab);
+        }else if(task==null && p.messages){
+            hint="未找到工作台";
+            if(!workSent)workSent=WeComPage.click(p.workTab);
+        }else if(task==null && p.workbench){
+            hint="未找到工作台中的打卡入口";
+            if(!entrySent && p.entry!=null)entrySent=WeComPage.click(p.entry);
+            else if(!entrySent && p.scroller!=null && scrolls++<4)
+                p.scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+        }else hint="请检查企微登录状态和当前页面";
+    }
+    void fail(String message){finish(null,message);}
+    private void finish(DailyStats stats,String error){
+        if(active!=this)return;
+        handler.removeCallbacks(poll);active=null;
+        if(stats!=null)QueryReport.cache(context,stats);
+        Log.i("CheckinStats",stats!=null?"今日统计同步完成":error);
+        CheckService s=CheckService.live;
+        boolean sleep=stats!=null && Schedule.prefs(context).getBoolean("sleepStats",false);
+        if(task!=null){
+            DailyStats.Entry row=stats!=null?stats.forSlot(task.slot):null;
+            if(row!=null && !row.actual.isEmpty()){
+                task.recorded=row.actual;
+                String msg="企微统计 · "+row.text()+(s==null?"":sleep?s.restoreScreen():s.sleepIfEnabled());
+                Schedule.result(context,task,Mail.Outcome.SUCCESS,msg);
+            }else{
+                String reason=row==null?"统计刷新失败，"+error:"企微统计 · "+row.text();
+                Mail.Outcome outcome=row!=null && ("缺卡".equals(row.status)||"未打卡".equals(row.status))?
+                    Mail.Outcome.FAILED:Mail.Outcome.UNKNOWN;
+                Schedule.result(context,task,outcome,reason+"，请核对"+(sleep && s!=null?s.restoreScreen():""));
+            }
+            return;
+        }
+        if(query==null && seen){
+            try{context.startActivity(new Intent(context,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
+            catch(RuntimeException ignored){}
+        }
+        reply(error);
+        if(s!=null && seen && (sleep || restore) && !s.locked()){
+            String result=s.restoreScreen();
+            Log.i("CheckinStats","统计结束"+result);
+        }
+    }
+    private void reply(String error){
+        String label=error.isEmpty()?"已刷新企微今日统计":"刷新失败 · "+error+"，以下仅供参考（缓存）";
+        Schedule.status(context,label);
+        if(query!=null && QqListener.enabled(context) && session.equals(QqListener.prefs(context).getString("session","")))
+            MailJob.query(context,query,started,label);
+    }
+}

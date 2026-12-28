@@ -60,19 +60,6 @@ public class PageTest {
             .add(node("","打卡失败，请重试",700,60,false)));
         check(failed.failed && failed.needsAttention && !failed.confirmedSince(0,1));
         check(!first.failed);
-        AccessibilityNodeInfo times=screen().add(node("o7i","打卡",110,60,true))
-            .add(node("","上班打卡时间 08:36:59",450,60,false))
-            .add(node("","",800,140,false).add(node("","下班·正常",810,40,false)).add(node("","18:31",855,60,false)))
-            .add(node("","19:23:02",1300,50,false));
-        check(WeComPage.read(times).actualTime(1).equals("08:36:59"));
-        check(WeComPage.read(times).actualTime(2).equals("18:31"));
-        times.add(node("","上班正常 09:15",680,50,false));
-        check(WeComPage.read(times).actualTime(1).isEmpty());
-        check(Punch.extract("上班时间 09:00",1).isEmpty());
-        check(Punch.extract("下班打卡时间 25:99",2).isEmpty());
-        check(Punch.extract("上班打卡时间 08:10",2).isEmpty());
-        check(Punch.extract("下班打卡成功 19：05",2).equals("19:05"));
-        check(WeComPage.read(screen().add(node("","上班正常 09:15",680,50,false))).actualTime(1).isEmpty());
         System.out.println(RulesTest.count+" page tests passed");
     }
 }

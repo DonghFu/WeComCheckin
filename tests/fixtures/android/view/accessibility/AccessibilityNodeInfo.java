@@ -24,6 +24,7 @@ public final class AccessibilityNodeInfo {
     public int getChildCount(){return children.size();}
     public AccessibilityNodeInfo getParent(){return parent;}
     public String getViewIdResourceName(){return pkg+":id/"+id;}
+    public String getClassName(){return id.equals("grid")?"android.widget.GridView":"android.view.View";}
     public String getPackageName(){return pkg;}
     public String getText(){return text;}
     public boolean isClickable(){return clickable;}

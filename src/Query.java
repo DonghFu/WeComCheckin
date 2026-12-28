@@ -58,7 +58,8 @@ final class Query {
         StringBuilder out=new StringBuilder();
         for(int i=0;i<count;i++,start.add(Calendar.DATE,1)){
             String date=CalendarPlan.key(start);
-            Object lines=days.get(date);
+            Object lines=days.get(date+".stats");
+            if(lines==null)lines=days.get(date);
             out.append(date).append("\n").append(lines==null?"没有本机任务记录":lines).append("\n");
         }
         return out.append("仅含升级后助手记录的结果，请以企微记录为准。").toString();

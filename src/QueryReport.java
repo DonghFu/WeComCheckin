@@ -22,23 +22,30 @@ final class QueryReport {
         for(String k:h.getAll().keySet())if(k.compareTo(limit)<0)edit.remove(k);
         edit.apply();
     }
-    private static String today(Context c){
+    static void cache(Context c,DailyStats stats){
         long now=System.currentTimeMillis();
-        String date=CalendarPlan.key(now);
-        SharedPreferences h=history(c),p=Schedule.prefs(c);
-        StringBuilder b=new StringBuilder(date);
-        boolean hasRows=false,hasNew=false;
-        for(int i=0;i<4;i++){
-            String entry=h.getString(date+"."+i,null);
-            if(entry!=null)hasNew=true;
-            if(entry==null && !p.getBoolean("use"+i,i==0||i==3))continue;
-            hasRows=true;
-            b.append("\n\n").append(entry!=null?entry:Schedule.NAMES[i]+" · "+
-                Punch.pending(p.getInt("t"+i,Schedule.DEFAULTS[i]),now,p.getBoolean("armed",false),Schedule.todayAllowed(c)));
-        }
-        if(!hasRows)b.append("\n没有已启用的时段");
-        if(!hasNew && h.contains(date))b.append("\n旧版任务结束记录（不代表企微实际时间）\n").append(h.getString(date,""));
-        return b.append("\n\n仅显示本机记录，请以企业微信考勤记录为准。").toString();
+        SharedPreferences h=history(c);
+        String key=CalendarPlan.key(now);
+        Calendar cut=Calendar.getInstance();cut.add(Calendar.DATE,-6);
+        String min=CalendarPlan.key(cut);
+        SharedPreferences.Editor e=h.edit().putString(key+".stats",stats.summary())
+            .putLong(key+".synced",now);
+        for(String date:h.getAll().keySet())if(date.compareTo(min)<0)e.remove(date);
+        e.apply();
+    }
+    static String snapshot(Context c){
+        String key=CalendarPlan.key(System.currentTimeMillis());
+        SharedPreferences h=history(c);
+        long synced=h.getLong(key+".synced",0);
+        if(synced==0)return "今天还没有统计缓存，请刷新后查看。";
+        return String.format(Locale.CHINA,"企微统计 · 上次同步 %1$tF %1$tT\n",synced)+h.getString(key+".stats","");
+    }
+    private static String today(Context c){
+        String date=CalendarPlan.key(System.currentTimeMillis());
+        SharedPreferences h=history(c);
+        StringBuilder out=new StringBuilder(snapshot(c)).append("\n\n助手设置\n").append(plan(c));
+        if(h.contains(date))out.append("\n\n助手执行日志（独立于企微统计）\n").append(h.getString(date,""));
+        return out.append("\n\n实际时间以企微统计记录为准。").toString();
     }
     private static String battery(Context c){
         Intent i=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
