@@ -55,8 +55,14 @@ public class QueryTest {
         check(!Query.span(day,"结果",map).contains("上班成功"));
         check(!Query.result("UNKNOWN").contains("成功"));
         Mail.Notice n=new Mail.Notice("状态","电量 50%\n网络",now);
-        check(n.body.contains("电量 50%\r\n网络") && n.body.endsWith(Query.HELP.replace("\n","\r\n")));
-        check(new Mail.Notice(Mail.Outcome.FAILED,1,"未识别",now).body.endsWith(Query.HELP.replace("\n","\r\n")));
+        check(n.body.contains("电量 50%") && n.body.contains("网络"));
+        for(Mail.Notice notice:new Mail.Notice[]{n,new Mail.Notice(Mail.Outcome.FAILED,1,"未识别",now)}){
+            check(notice.body.contains("## QQ 私聊指令"));
+            for(String command:new String[]{"状态","结果","打卡重试","打卡时间 08:30 18:00","自动打卡 开"}){
+                check(notice.body.contains("`"+command+"`"));
+                check(notice.html.contains(">"+command+"</code>"));
+            }
+        }
         check(Punch.pending(999,now,false,true).contains("已停止"));
         check(Punch.pending(999,now,true,false).contains("今日不执行"));
         Punch a=new Punch(0,now),b=new Punch(3,now);

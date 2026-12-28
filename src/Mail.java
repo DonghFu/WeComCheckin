@@ -40,24 +40,30 @@ final class Mail {
     }
     enum Outcome { SUCCESS, FAILED, UNKNOWN, TEST }
     static final class Notice {
-        final String subject,body;
+        final String subject,body,html;
         Notice(String query,String report,long at){
-            String stamp=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.CHINA).format(new Date(at));
             subject="打卡助手 · "+query;
-            body="查询时间 "+stamp+"\r\n\r\n"+(report+"\n\n"+Query.HELP).replace("\n","\r\n");
+            String title=query.equals("结果")?"今日打卡结果":query.equals("状态")?"设备与打卡计划":query;
+            MailFormat format=new MailFormat(title,at,null).report(report);
+            format.commands();
+            body=format.markdown();html=format.html();
         }
         Notice(Outcome outcome,int direction,String detail,long at){
-            String stamp=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.CHINA).format(new Date(at));
+            String title;
             if(outcome==Outcome.TEST){
-                subject="打卡助手 · 测试邮件";
-                body="邮箱测试成功。收到这封邮件表示收发链路可用。\r\n本次测试没有打开企业微信，也没有提交打卡。\r\n"+stamp;
-                return;
+                title="测试邮件";
+                detail="邮箱测试成功。收到这封邮件表示收发链路可用。\n本次测试没有打开企业微信，也没有提交打卡。";
+            }else{
+                if(direction!=1 && direction!=2)throw new IllegalArgumentException();
+                String shift=direction==1?"上班":"下班";
+                String result=outcome==Outcome.SUCCESS?"打卡成功":outcome==Outcome.UNKNOWN?"结果待确认":"任务失败";
+                title=shift+result;
+                detail+="\n\n请以企业微信中的实际考勤记录为准。";
             }
-            if(direction!=1 && direction!=2)throw new IllegalArgumentException();
-            String shift=direction==1?"上班":"下班";
-            String result=outcome==Outcome.SUCCESS?"打卡成功":outcome==Outcome.UNKNOWN?"结果待确认":"任务失败";
-            subject="打卡助手 · "+shift+result;
-            body=shift+" · "+result+"\r\n"+stamp+"\r\n"+detail+"\r\n\r\n请以企业微信中的实际考勤记录为准。\r\n\r\n"+Query.HELP.replace("\n","\r\n");
+            subject="打卡助手 · "+title;
+            MailFormat format=new MailFormat(title,at,outcome).report(detail);
+            if(outcome!=Outcome.TEST)format.commands();
+            body=format.markdown();html=format.html();
         }
     }
     private static String b64(String value){
@@ -65,12 +71,19 @@ final class Mail {
     }
     static String message(Account a,Notice n){
         String date=new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z",Locale.US).format(new Date());
-        String data=b64(n.body);
+        String boundary="checkin_"+UUID.randomUUID();
         StringBuilder out=new StringBuilder("From: <"+a.from+">\r\nTo: <"+a.to+">\r\nDate: "+date+
             "\r\nMessage-ID: <"+UUID.randomUUID()+"@"+a.from.split("@")[1]+">\r\nSubject: =?UTF-8?B?"+b64(n.subject)+
-            "?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+            "?=\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative;\r\n boundary=\""+boundary+"\"\r\n\r\n");
+        part(out,boundary,"plain",n.body);
+        part(out,boundary,"html",n.html);
+        return out.append("--").append(boundary).append("--\r\n").toString();
+    }
+    private static void part(StringBuilder out,String boundary,String type,String content){
+        out.append("--").append(boundary).append("\r\nContent-Type: text/").append(type)
+            .append("; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+        String data=b64(content);
         for(int i=0;i<data.length();i+=76)out.append(data,i,Math.min(i+76,data.length())).append("\r\n");
-        return out.toString();
     }
     static final class Rejected extends IOException {
         Rejected(String stage,int code){super(stage+"（SMTP "+code+"）");}
