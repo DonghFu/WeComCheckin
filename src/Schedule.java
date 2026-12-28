@@ -21,15 +21,16 @@ public class Schedule extends BroadcastReceiver {
     static void status(Context c,String msg) {
         prefs(c).edit().putString("last",String.format(Locale.CHINA,"%1$tm/%1$td %1$tR  %2$s",Calendar.getInstance(),msg)).apply();
     }
-    static void result(Context c,int direction,Mail.Outcome outcome,String msg){
+    static void result(Context c,Punch run,Mail.Outcome outcome,String msg){
         status(c,msg);
-        if(direction!=0 && prefs(c).getBoolean("armed",false) && todayAllowed(c)){
-            QueryReport.record(c,direction,outcome,msg);
-            MailJob.enqueue(c,direction,outcome,msg);
+        if(run!=null && prefs(c).getBoolean("armed",false) && todayAllowed(c)){
+            String detail=run.details(outcome.name(),msg);
+            QueryReport.record(c,run,detail);
+            MailJob.enqueue(c,run.direction,outcome,detail);
         }
     }
-    static void failed(Context c,int direction,String msg){
-        result(c,direction,Mail.Outcome.FAILED,msg);
+    static void failed(Context c,Punch run,String msg){
+        result(c,run,Mail.Outcome.FAILED,msg);
     }
     static boolean allowed(Context c) {
         return Build.VERSION.SDK_INT<31 || c.getSystemService(AlarmManager.class).canScheduleExactAlarms();
@@ -51,6 +52,40 @@ public class Schedule extends BroadcastReceiver {
             CheckService.liveStop();
         }
         plan(c);
+    }
+    static synchronized String control(Context c,boolean enable){
+        SharedPreferences p=prefs(c);
+        boolean active=p.getBoolean("armed",false);
+        if(!enable){
+            if(active){
+                p.edit().putBoolean("armed",false).putBoolean("approved",true).apply();
+                WakeActivity.cancel();
+                CheckService.liveStop();
+            }
+            plan(c);
+            return "自动打卡已停止，保留原时间。已提交的操作无法撤回。";
+        }
+        if(active)return "自动打卡已开启，未重复启动";
+        if(p.getLong("trial",0)>System.currentTimeMillis() || WakeActivity.busy())
+            return "无法启动，请先结束唤醒测试";
+        if(CheckService.live==null)return "无法启动，无障碍服务未连接";
+        if(CheckService.live.busy())return "无法启动，请先结束只读检查";
+        if(!allowed(c))return "无法启动，请授权闹钟与提醒";
+        Set<Integer> times=new TreeSet<>();
+        for(int i=0;i<4;i++)if(p.getBoolean("use"+i,i==0||i==3)){
+            int minute=p.getInt("t"+i,DEFAULTS[i]);
+            if(minute<0 || minute>=1440 || !times.add(minute))return "无法启动，请检查重复或无效时间";
+        }
+        if(times.isEmpty() || (p.getInt("days",31)&127)==0)return "无法启动，请先选择星期和时段";
+        p.edit().putBoolean("armed",true).apply();
+        plan(c);
+        for(int i=0;i<4;i++)if(p.getBoolean("use"+i,i==0||i==3) && p.getLong("due"+i,0)==0){
+            p.edit().putBoolean("armed",false).apply();
+            plan(c);
+            return "启动失败，系统未登记全部闹钟";
+        }
+        p.edit().putBoolean("approved",true).apply();
+        return "自动打卡已启动，仅按未来时段执行";
     }
     static synchronized void plan(Context c) {
         AlarmManager am=c.getSystemService(AlarmManager.class);
@@ -103,7 +138,7 @@ public class Schedule extends BroadcastReceiver {
             p.edit().remove("trial").apply();
             long age=System.currentTimeMillis()-at;
             if(!p.getBoolean("armed",false) && age>=0 && age<30000)
-                WakeActivity.start(c,0,true);
+                WakeActivity.start(c,null);
             else status(c,"唤醒测试已过期");
             return;
         }
@@ -112,8 +147,8 @@ public class Schedule extends BroadcastReceiver {
         long at=intent.getLongExtra("at",0);
         if(slot<0 || slot>3 || at<=0 || !p.getBoolean("armed",false) || p.getLong("due"+slot,0)!=at) return;
         long age=System.currentTimeMillis()-at;
-        if(age>=0 && age<120000 && todayAllowed(c) && CalendarPlan.key(at).equals(CalendarPlan.key(System.currentTimeMillis()))) WakeActivity.start(c,slot%2+1,false);
-        else failed(c,slot%2+1,"任务已过期，已跳过");
+        if(age>=0 && age<120000 && todayAllowed(c) && CalendarPlan.key(at).equals(CalendarPlan.key(System.currentTimeMillis()))) WakeActivity.start(c,new Punch(slot,at));
+        else failed(c,new Punch(slot,at),"任务已过期，已跳过");
         plan(c);
     }
 }

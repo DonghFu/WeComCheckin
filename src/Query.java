@@ -3,17 +3,36 @@ package io.github.donghfu.checkin;
 import java.util.*;
 import java.util.regex.*;
 
-/** Read-only protocol. Never copy QQ message text into responses or preferences. */
+/** Strict command allowlist. Never copy QQ message text into responses or preferences. */
 final class Query {
     static final String PACKAGE="com.tencent.mobileqq";
     static final long FRESH=120000,COOLDOWN=15000;
-    static final String HELP="可用查询：#状态、#电量、#网络、#打卡结果、#昨天、#本周、#计划、#休假、#诊断、#版本、#帮助。每条指令后加一个空格和本机查询码。";
+    static final String HELP="可发送的指令（任选一条）\n"
+        +"#打卡结果　#设置打卡时间　#实际打卡时间\n"
+        +"#昨天　#本周　#计划　#休假\n"
+        +"#状态　#电量　#网络　#诊断　#版本　#帮助\n"
+        +"#启动自动打卡　#停止自动打卡（需先在手机允许）\n"
+        +"可省略 #，不需要查询码。设置打卡时间仅查询。";
     private static final Pattern COMMAND=Pattern.compile(
-        "^(?:#|＃|查看)(状态|电量|网络|打卡结果|昨天|本周|计划|休假|诊断|版本|帮助)[ 　]+([0-9]{10})$");
-    static String parse(String text,String code){
-        if(text==null || text.length()>64 || code==null)return null;
-        Matcher m=COMMAND.matcher(text.trim());
-        return m.matches() && code.equals(m.group(2)) ? m.group(1):null;
+        "^(?:#|＃)?(?:查看|查询)?(状态|电量|网络|打卡结果|打卡时间|设置打卡时间|已设置的打卡时间|实际打卡时间|昨天|本周|计划|休假|诊断|版本|帮助)$");
+    static String parse(String text){
+        if(text==null || text.length()>64)return null;
+        String line=text.trim();
+        if(line.matches("[#＃]?(启动|停止)自动打卡"))return line.substring(line.length()-6);
+        Matcher m=COMMAND.matcher(line);
+        if(!m.matches())return null;
+        String command=m.group(1);
+        if(command.equals("打卡时间") || command.equals("已设置的打卡时间"))return "设置打卡时间";
+        return command;
+    }
+    static boolean control(String command){
+        return "启动自动打卡".equals(command) || "停止自动打卡".equals(command);
+    }
+    static boolean freshControl(long when,long now,long since,long previous){
+        return when>=since && when>previous && when<=now+3000 && now-when<=30000;
+    }
+    static boolean matchesSender(String binding,String hash){
+        return binding!=null && !binding.isEmpty() && binding.equals(hash);
     }
     static String sender(String title){
         if(title==null || title.length()>150)return "";

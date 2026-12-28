@@ -5,16 +5,27 @@ import static io.github.donghfu.checkin.RulesTest.check;
 
 public class QueryTest {
     public static void main(String[] args){
-        String code="0123456789";
-        for(String q:new String[]{"状态","电量","网络","打卡结果","昨天","本周","计划","休假","诊断","版本","帮助"}){
-            check(q.equals(Query.parse("#"+q+" "+code,code)));
+        for(String q:new String[]{"状态","电量","网络","打卡结果","昨天","本周","计划","休假","诊断","版本","帮助",
+                "实际打卡时间","设置打卡时间","启动自动打卡","停止自动打卡"}){
+            check(q.equals(Query.parse("#"+q)));
+            check(q.equals(Query.parse(q)));
+            check(Query.HELP.contains("#"+q));
         }
-        check("电量".equals(Query.parse("查看电量 "+code,code)));
-        check("打卡结果".equals(Query.parse("＃打卡结果　"+code,code)));
-        for(String q:new String[]{"#电量","#状态 9876543210","#电量0123456789","#打卡 0123456789",
-            "小明: #状态 0123456789","#电量 0123456789 x","#状态 0123456789\n#计划 0123456789",
-            "#发邮件 0123456789","#修改邮箱 0123456789","#查看 0123456789",null})
-            check(Query.parse(q,code)==null);
+        check("电量".equals(Query.parse("查看电量")));
+        check("打卡结果".equals(Query.parse("查询打卡结果")));
+        check("打卡结果".equals(Query.parse("＃打卡结果")));
+        check(!Query.control(Query.parse("#设置打卡时间")));
+        check(Query.control(Query.parse("停止自动打卡")));
+        for(String q:new String[]{"#电量 0123456789","#设置打卡时间 00:10 11:20","打卡",
+                "群友: #电量","请启动自动打卡","查询启动自动打卡","停止自动打卡!","#状态\n#计划","#发邮件","#修改邮箱","",null})
+            check(Query.parse(q)==null);
+        check(!Query.matchesSender(null,"a"));
+        check(!Query.matchesSender("a","b"));
+        check(Query.matchesSender("a","a"));
+        check(Query.freshControl(50000,50001,10000,49999));
+        check(!Query.freshControl(50000,50001,10000,50000));
+        check(!Query.freshControl(50000,90000,10000,40000));
+        check(!Query.freshControl(50000,50001,50001,40000));
         check("张三".equals(Query.sender("张三(2条新消息)")));
         check("张三".equals(Query.sender("张三（99+条新消息）")));
         check("张三".equals(Query.sender("张三")));
@@ -39,7 +50,15 @@ public class QueryTest {
         check(!Query.span(day,"打卡结果",map).contains("上班成功"));
         check(!Query.result("UNKNOWN").contains("成功"));
         Mail.Notice n=new Mail.Notice("状态","电量 50%\n网络",now);
-        check(n.body.contains("电量 50%\r\n网络") && !n.body.contains(code));
+        check(n.body.contains("电量 50%\r\n网络") && n.body.endsWith(Query.HELP.replace("\n","\r\n")));
+        check(new Mail.Notice(Mail.Outcome.FAILED,1,"未识别",now).body.endsWith(Query.HELP.replace("\n","\r\n")));
+        check(Punch.pending(999,now,false,true).contains("已停止"));
+        check(Punch.pending(999,now,true,false).contains("今日不执行"));
+        Punch a=new Punch(0,now),b=new Punch(3,now);
+        check(a.direction==1 && b.direction==2);
+        a.clicked=now+500;
+        check(a.details("UNKNOWN","待确认").contains("企微实际时间 未读取到"));
+        check(b.details("FAILED","失败").contains("助手点击 未点击"));
         System.out.println(RulesTest.count+" query tests passed");
     }
 }

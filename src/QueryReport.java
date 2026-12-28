@@ -9,19 +9,36 @@ final class QueryReport {
     private static SharedPreferences history(Context c){
         return c.getSharedPreferences("query_results",Context.MODE_PRIVATE);
     }
-    static void record(Context c,int direction,Mail.Outcome outcome,String reason){
-        if(direction==0 || outcome==Mail.Outcome.TEST)return;
-        Calendar now=Calendar.getInstance();
-        String key=CalendarPlan.key(now);
+    static void record(Context c,Punch run,String detail){
+        Calendar date=Calendar.getInstance();date.setTimeInMillis(run.planned);
+        String key=CalendarPlan.key(date);
         SharedPreferences h=history(c);
-        String entry=String.format(Locale.CHINA,"%tR  ",now)+(direction==1?"上班":"下班")+" · "+
-            Query.result(outcome.name())+" · "+reason;
+        String entry=Schedule.NAMES[run.slot]+" · "+detail;
         String old=h.getString(key,"");
-        SharedPreferences.Editor edit=h.edit().putString(key,old.isEmpty()?entry:old+"\n"+entry);
-        now.add(Calendar.DATE,-6);
-        String limit=CalendarPlan.key(now);
-        for(String date:h.getAll().keySet())if(date.compareTo(limit)<0)edit.remove(date);
+        SharedPreferences.Editor edit=h.edit().putString(key,old.isEmpty()?entry:old+"\n"+entry)
+            .putString(key+"."+run.slot,entry);
+        date.add(Calendar.DATE,-6);
+        String limit=CalendarPlan.key(date);
+        for(String k:h.getAll().keySet())if(k.compareTo(limit)<0)edit.remove(k);
         edit.apply();
+    }
+    private static String today(Context c){
+        long now=System.currentTimeMillis();
+        String date=CalendarPlan.key(now);
+        SharedPreferences h=history(c),p=Schedule.prefs(c);
+        StringBuilder b=new StringBuilder(date);
+        boolean hasRows=false,hasNew=false;
+        for(int i=0;i<4;i++){
+            String entry=h.getString(date+"."+i,null);
+            if(entry!=null)hasNew=true;
+            if(entry==null && !p.getBoolean("use"+i,i==0||i==3))continue;
+            hasRows=true;
+            b.append("\n\n").append(entry!=null?entry:Schedule.NAMES[i]+" · "+
+                Punch.pending(p.getInt("t"+i,Schedule.DEFAULTS[i]),now,p.getBoolean("armed",false),Schedule.todayAllowed(c)));
+        }
+        if(!hasRows)b.append("\n没有已启用的时段");
+        if(!hasNew && h.contains(date))b.append("\n旧版任务结束记录（不代表企微实际时间）\n").append(h.getString(date,""));
+        return b.append("\n\n仅显示本机记录，请以企业微信考勤记录为准。").toString();
     }
     private static String battery(Context c){
         Intent i=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -74,14 +91,15 @@ final class QueryReport {
             case "电量":return battery(c);
             case "网络":return network(c);
             case "诊断":return diagnostic(c)+"\n"+plan(c);
-            case "计划":return plan(c);
+            case "设置打卡时间":case "计划":return plan(c);
             case "版本":return versions(c);
             case "休假":
                 Set<String> dates=Schedule.excluded(c);
                 return dates.isEmpty()?"没有设置不打卡日期":"不打卡日期\n"+android.text.TextUtils.join("\n",dates);
-            case "打卡结果":case "昨天":case "本周":
+            case "打卡结果":case "实际打卡时间":return today(c);
+            case "昨天":case "本周":
                 return Query.span(Calendar.getInstance(),cmd,history(c).getAll());
-            case "帮助":return Query.HELP;
+            case "帮助":return "用绑定的 QQ 账号私聊发送一条指令，结果会发到已保存的邮箱。";
             default:throw new IllegalArgumentException();
         }
     }

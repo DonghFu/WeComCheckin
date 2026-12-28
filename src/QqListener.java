@@ -14,17 +14,19 @@ public final class QqListener extends NotificationListenerService {
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("qq_query",Context.MODE_PRIVATE);}
     static boolean enabled(Context c){
         SharedPreferences p=prefs(c);
-        return p.contains("code") && p.getString("revision","").equals(MailStore.prefs(c).getString("revision","missing"))
+        return p.contains("session") && p.contains("sender") && p.getString("revision","").equals(MailStore.prefs(c).getString("revision","missing"))
             && MailStore.prefs(c).contains("account");
     }
-    static void enable(Context c){
-        StringBuilder token=new StringBuilder();
-        SecureRandom random=new SecureRandom();
-        for(int i=0;i<10;i++)token.append(random.nextInt(10));
-        prefs(c).edit().clear().putString("code",token.toString())
-            .putString("session",UUID.randomUUID().toString())
+    static void enable(Context c,String title){
+        String session=UUID.randomUUID().toString();
+        prefs(c).edit().clear().putString("sender",fingerprint(session,title))
+            .putString("session",session)
             .putString("revision",MailStore.prefs(c).getString("revision",""))
             .putLong("since",System.currentTimeMillis()).apply();
+    }
+    static void migrate(Context c){
+        SharedPreferences p=prefs(c);
+        if(p.contains("code"))p.edit().remove("code").putLong("since",System.currentTimeMillis()).apply();
     }
     private static String fingerprint(String session,String sender){
         try{
@@ -32,7 +34,7 @@ public final class QqListener extends NotificationListenerService {
             return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes),Base64.NO_WRAP);
         }catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    @Override public void onListenerConnected(){connected=true;}
+    @Override public void onListenerConnected(){migrate(this);connected=true;}
     @Override public void onListenerDisconnected(){connected=false;}
     @Override public void onDestroy(){connected=false;super.onDestroy();}
     @Override public void onNotificationPosted(StatusBarNotification item){
@@ -49,25 +51,35 @@ public final class QqListener extends NotificationListenerService {
             b.getBoolean("android.isGroupConversation",false) || b.getCharSequence("android.conversationTitle")!=null;
         SharedPreferences p=prefs(this);
         long now=System.currentTimeMillis(),post=item.getPostTime();
-        if(!Query.accept(item.getPackageName(),multi,post,now,p.getLong("since",0),
-            p.getLong("post",0),p.getLong("sent",0)))return;
         CharSequence value=b.getCharSequence(Notification.EXTRA_TEXT);
         if(value==null || value.length()>64)return;
-        String command=Query.parse(value.toString(),p.getString("code",""));
+        String command=Query.parse(value.toString());
         if(command==null)return;
+        boolean control=Query.control(command);
+        long since=p.getLong("since",0);
+        if(!Query.accept(item.getPackageName(),multi,post,now,since,p.getLong("post",0),
+                control?0:p.getLong("sent",0)))return;
+        if(control && !Query.freshControl(n.when,now,since,p.getLong("lastControl",0)))return;
+        if(control && command.equals(p.getString("previousControl","")) &&
+            now-p.getLong("lastControl",0)<30000)return;
         CharSequence title=b.getCharSequence(Notification.EXTRA_TITLE);
         String sender=Query.sender(title==null?null:title.toString());
         if(sender.isEmpty())return;
         String hash=fingerprint(p.getString("session",""),sender);
-        if(!hash.equals(p.getString("sender",hash)))return;
-        if(!p.contains("sender") && now-p.getLong("since",0)>300000)return;
+        if(!Query.matchesSender(p.getString("sender",null),hash))return;
         long start=p.getLong("start",0);
         int count=p.getInt("count",0);
         if(now-start>=3600000L){start=now;count=0;}
         if(count>=30)return;
         // Reserve the notification before scheduling. Never read stored notifications on reconnect.
-        p.edit().putString("sender",hash).putLong("post",post).putLong("sent",now)
+        p.edit().putLong("post",post).putLong("sent",now)
             .putLong("start",start).putInt("count",count+1).putString("last",command).apply();
-        MailJob.query(this,command,now);
+        String response="";
+        if(control){
+            p.edit().putLong("lastControl",n.when).putString("previousControl",command).apply();
+            if(!p.getBoolean("controls",false))response="手机未允许 QQ 启停，未改变计划";
+            else response=Schedule.control(this,command.equals("启动自动打卡"));
+        }
+        MailJob.query(this,command,now,response);
     }
 }

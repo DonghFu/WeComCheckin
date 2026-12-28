@@ -16,7 +16,7 @@ public class MainActivity extends PanelActivity {
     private TextView mail;
     private TextView skipped;
     private TextView service,summary,details,next;
-    private Button arm,check,trial;
+    private Button arm,disarm,check,trial;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private void settings(Intent target){
         try {startActivity(target);} catch(ActivityNotFoundException e){startActivity(new Intent(Settings.ACTION_SETTINGS));}
@@ -25,37 +25,22 @@ public class MainActivity extends PanelActivity {
     private String time(int t){return String.format(Locale.CHINA,"%02d:%02d",t/60,t%60);}
     private void update() {
         if(prefs.getBoolean("armed",false)){
-            WakeActivity.cancel();
-            prefs.edit().putBoolean("armed",false).apply();
-            toast("计划已修改，请重新启用");
-        }
-        Schedule.plan(this);show();
+            Schedule.control(this,false);
+            toast("计划已修改，请重新启动");
+        }else Schedule.plan(this);
+        show();
     }
-    private void toggle(){
-        if(prefs.getBoolean("armed",false)){
-            WakeActivity.cancel();
-            prefs.edit().putBoolean("armed",false).apply();
-            if(CheckService.live!=null)CheckService.live.stop();
-            Schedule.plan(this);show();return;
-        }
-        if(testPending()){toast("请先结束唤醒测试");return;}
-        if(CheckService.live==null){toast("请先开启本应用的无障碍服务");return;}
-        if(!Schedule.allowed(this)){
-            settings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));return;
-        }
-        int count=0;
-        java.util.HashSet<Integer> seen=new java.util.HashSet<>();
-        for(int i=0;i<4;i++)if(prefs.getBoolean("use"+i,i==0||i==3)){
-            count++;seen.add(prefs.getInt("t"+i,Schedule.DEFAULTS[i]));
-        }
-        if(seen.size()!=count){toast("启用的时段不能重复");return;}
-        if(count==0 || prefs.getInt("days",31)==0){toast("请至少选择一天和一个时段");return;}
-        new AlertDialog.Builder(this).setTitle("启用定时操作？")
-          .setMessage("到点后，助手会尝试唤醒无密码设备。确认已解锁后将打开企业微信，并在范围提示和班次匹配时点击对应按钮。请确保符合所在单位规定，停用其他打卡工具和企微快捷打卡，避免重复操作。")
-          .setNegativeButton("取消",null).setPositiveButton("确认启用",(d,i)->{
-              CheckService.liveStop();
-              prefs.edit().putBoolean("armed",true).apply();Schedule.plan(this);show();
-          }).show();
+    private void change(boolean enable){
+        String result=Schedule.control(this,enable);
+        toast(result);show();
+        if(enable && !Schedule.allowed(this) && Build.VERSION.SDK_INT>=31)
+            settings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));
+    }
+    private void startPlan(){
+        if(prefs.getBoolean("approved",false)){change(true);return;}
+        new AlertDialog.Builder(this).setTitle("启动自动打卡？")
+            .setMessage("到点后尝试唤醒无密码设备，确认已解锁、班次及范围匹配后才点击。请遵守考勤要求并停用其他打卡工具和企微快捷打卡。")
+            .setNegativeButton("取消",null).setPositiveButton("确认启动",(d,i)->change(true)).show();
     }
     private void showDates(){
         java.util.Set<String> dates=Schedule.excluded(this);
@@ -89,9 +74,13 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.3",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.4",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
+        section("自动打卡");
+        arm=button("启动自动打卡",true,v->startPlan());
+        disarm=button("停止自动打卡",false,v->change(false));
+        text("只控制后续计划，不会立即打卡。停止后保留已设置的时间。",14,MUTED,false);
         section("设备状态");
         service=text("",15,GREEN,true);
         summary=text("",14,MUTED,false);
@@ -135,7 +124,7 @@ public class MainActivity extends PanelActivity {
             if(testPending()){toast("请先结束唤醒测试");return;}
             if(CheckService.live!=null && CheckService.live.checking()){
                 CheckService.live.stop();Schedule.status(this,"已停止检查");
-            } else CheckService.begin(this,0);
+            } else CheckService.begin(this,null);
             show();
         });
         section("定时任务");
@@ -163,7 +152,6 @@ public class MainActivity extends PanelActivity {
             });
             row.addView(b,new LinearLayout.LayoutParams(dp(102),dp(46)));
         }
-        arm=button("启用定时任务",true,v->toggle());
         section("不打卡日期");
         text("添加当天或未来的日期，跳过该日所有剩余时段。立即生效，不改变每周计划。",14,MUTED,false);
         skipped=text("",15,INK,true);
@@ -192,7 +180,10 @@ public class MainActivity extends PanelActivity {
         summary.setText(prefs.getString("last","首次使用，请先做只读检查。"));
         details.setText("消息　　"+prefs.getString("m","待检查")+"\n工作台　"+prefs.getString("w","待检查")+"\n打卡页　"+prefs.getString("a","待检查"));
         check.setText(CheckService.live!=null && CheckService.live.checking()?"停止检查":"开始检查");
-        arm.setText(active?"关闭定时任务":"启用定时任务");
+        arm.setEnabled(!active);
+        arm.setAlpha(active?0.45f:1f);
+        disarm.setEnabled(active);
+        disarm.setAlpha(active?1f:0.45f);
     }
     final Runnable refresh=new Runnable(){public void run(){show();handler.postDelayed(this,1200);}};
     @Override public void onResume(){super.onResume();showDates();refresh.run();}

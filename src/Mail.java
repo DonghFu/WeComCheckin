@@ -43,8 +43,8 @@ final class Mail {
         final String subject,body;
         Notice(String query,String report,long at){
             String stamp=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.CHINA).format(new Date(at));
-            subject="打卡助手 · 查询"+query;
-            body="查询时间 "+stamp+"\r\n\r\n"+report.replace("\n","\r\n");
+            subject="打卡助手 · "+query;
+            body="查询时间 "+stamp+"\r\n\r\n"+(report+"\n\n"+Query.HELP).replace("\n","\r\n");
         }
         Notice(Outcome outcome,int direction,String detail,long at){
             String stamp=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.CHINA).format(new Date(at));
@@ -57,7 +57,7 @@ final class Mail {
             String shift=direction==1?"上班":"下班";
             String result=outcome==Outcome.SUCCESS?"打卡成功":outcome==Outcome.UNKNOWN?"结果待确认":"任务失败";
             subject="打卡助手 · "+shift+result;
-            body=shift+" · "+result+"\r\n"+stamp+"\r\n"+detail+"\r\n\r\n请以企业微信中的实际考勤记录为准。";
+            body=shift+" · "+result+"\r\n"+stamp+"\r\n"+detail+"\r\n\r\n请以企业微信中的实际考勤记录为准。\r\n\r\n"+Query.HELP.replace("\n","\r\n");
         }
     }
     private static String b64(String value){

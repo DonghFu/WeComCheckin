@@ -9,6 +9,40 @@ public final class WeComPage {
     public boolean messages, workbench, attendance, range, completed, ambiguous, waiting;
     public boolean disabled, needsAttention, failed;
     private int successes;
+    private final String[] times={"","",""};
+    private void noteTime(int shift,String value){
+        if(value.isEmpty())return;
+        if(times[shift].isEmpty())times[shift]=value;
+        else if(!times[shift].equals(value))times[shift]="?";
+    }
+    public String actualTime(int shift){
+        if(!attendance || messages || workbench || needsAttention || ambiguous || shift<1 || shift>2)return "";
+        return times[shift].equals("?")?"":times[shift];
+    }
+    private void observeTime(AccessibilityNodeInfo n,String text){
+        if(text.length()>50 || (!text.contains("上班") && !text.contains("下班")))return;
+        for(int shift=1;shift<=2;shift++)noteTime(shift,Punch.extract(text,shift));
+        String label=Punch.compact(text);
+        if(!label.matches("(上班|下班)(自动打卡正常|打卡正常|正常|打卡成功|打卡时间)"))return;
+        // Only associate a clock with a small result row, never with the page clock or shift range.
+        int shift=label.startsWith("上班")?1:2;
+        AccessibilityNodeInfo row=n.getParent();
+        if(!own(row) || row.isClickable() || row.getChildCount()>6 || bounds(row).height()>=window.height()/3)return;
+        String found="";
+        for(int j=0;j<row.getChildCount();j++){
+            AccessibilityNodeInfo child=row.getChild(j);
+            if(child==null || child.equals(n) || !visible(child))continue;
+            String value=String.valueOf(child.getText()).trim().replace('：',':');
+            if(value.contains("上班") || value.contains("下班") || value.contains("计划") ||
+               value.contains("应打") || value.contains("班次"))return;
+            if(Punch.CLOCK.matcher(value).matches() && !child.isClickable()){
+                if(!found.isEmpty())return;
+                found=value;
+            }
+        }
+        noteTime(shift,found);
+    }
+
     private void observeResult(String text) {
         if (text.contains("打卡失败")) failed=true;
         if (text.contains("失败") || text.contains("请确认") || text.contains("请拍照") ||
@@ -111,6 +145,7 @@ public final class WeComPage {
             }
         }
         observeResult(text);
+        observeTime(n,text);
         range |= "你已在打卡范围内".equals(text);
         completed |= text.startsWith("今日打卡已完成");
         waiting |= text.contains("后打卡");

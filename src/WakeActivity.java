@@ -15,15 +15,15 @@ public final class WakeActivity extends Activity {
     private boolean requested;
     private Attempt current;
     private static final class Attempt {
-        final int direction;
+        final Punch run;
         final boolean test;
         final long end=SystemClock.elapsedRealtime()+LIMIT;
         final Context context;
         boolean off;
-        Attempt(Context c,int direction,boolean test){
+        Attempt(Context c,Punch run){
             context=c.getApplicationContext();
-            this.direction=direction;
-            this.test=test;
+            this.run=run;
+            this.test=run==null;
             off=!c.getSystemService(PowerManager.class).isInteractive();
         }
         WakePolicy.Action state(boolean started, boolean sent){
@@ -38,7 +38,7 @@ public final class WakeActivity extends Activity {
             pending=null;
             main.removeCallbacks(timeout);
             if(test)status(cause);
-            else Schedule.failed(context,direction,cause);
+            else Schedule.failed(context,run,cause);
         }
         void status(String text){
             String result=(test?"唤醒测试 · ":"定时任务 · ")+text;
@@ -54,8 +54,8 @@ public final class WakeActivity extends Activity {
                 status(off?"息屏唤醒成功，已确认解锁，未打开企微"+restore:"屏幕原本已亮，未验证息屏唤醒");
                 return;
             }
-            if(WakePolicy.canContinue(test,direction,Schedule.prefs(context).getBoolean("armed",false)))
-                CheckService.begin(context,direction);
+            if(WakePolicy.canContinue(test,run.direction,Schedule.prefs(context).getBoolean("armed",false)))
+                CheckService.begin(context,run);
             else status("计划已经关闭，已停止");
         }
     }
@@ -71,11 +71,11 @@ public final class WakeActivity extends Activity {
         }
     }
     static boolean busy(){return pending!=null;}
-    static void start(Context c,int direction,boolean test){
+    static void start(Context c,Punch run){
         CheckService s=CheckService.live;
-        if(s==null){Schedule.failed(c,test?0:direction,"无障碍服务未连接，未执行");return;}
-        if(pending!=null || s.busy()){Schedule.failed(c,test?0:direction,"已有任务，本次跳过");return;}
-        Attempt a=new Attempt(c,direction,test);
+        if(s==null){Schedule.failed(c,run,"无障碍服务未连接，未执行");return;}
+        if(pending!=null || s.busy()){Schedule.failed(c,run,"已有任务，本次跳过");return;}
+        Attempt a=new Attempt(c,run);
         pending=a;
         WakePolicy.Action action=a.state(false,false);
         if(action==WakePolicy.Action.READY){a.complete();return;}
