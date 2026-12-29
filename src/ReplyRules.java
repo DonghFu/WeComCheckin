@@ -5,6 +5,30 @@ final class ReplyRules {
     enum Stage { READ, VERIFY, SENT }
     enum Action { WAIT, TYPE, SEND, CONFIRMED, STOP }
 
+    /** One instance per notification. Only an empty field may be filled again. */
+    static final class Draft {
+        private static final int MAX_REFILLS=3;
+        private long emptySince=-1;
+        private int writes;
+        void resetWait(){emptySince=-1;}
+        Action next(Stage stage,boolean authorized,boolean visible,String field,String reply,
+                    boolean sendEnabled,long now){
+            Action action=decide(stage,true,authorized,visible,field,reply,sendEnabled);
+            if(stage==Stage.SENT || action==Action.STOP || !field.isEmpty()){
+                resetWait();
+                return action;
+            }
+            // QQ may reset the editor while loading its saved draft, including
+            // after ACTION_SET_TEXT has reported success.
+            if(emptySince<0)emptySince=now;
+            if(now-emptySince<(stage==Stage.READ?1500:400))return Action.WAIT;
+            if(writes>=1+MAX_REFILLS)return Action.STOP;
+            writes++;
+            resetWait();
+            return Action.TYPE;
+        }
+    }
+
     static Action decide(Stage stage,boolean sameTitle,boolean authorized,boolean replyVisible,
                          String draft,String reply,boolean sendEnabled){
         if(!sameTitle || draft==null || reply.isEmpty())return Action.STOP;

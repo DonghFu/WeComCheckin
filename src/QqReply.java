@@ -1,6 +1,5 @@
 package io.github.donghfu.checkin;
 
-import android.accessibilityservice.AccessibilityService;
 import android.app.PendingIntent;
 import android.content.*;
 import android.graphics.Rect;
@@ -21,11 +20,12 @@ final class QqReply {
     private final Runnable poll=this::check;
     private final Runnable expire=()->{if(ticket==this)ticket=null;};
     private ReplyRules.Stage stage=ReplyRules.Stage.READ;
+    private final ReplyRules.Draft draft=new ReplyRules.Draft();
     private boolean sleep,seen,profileOpened,confirmed;
     private String target,encryptedTarget;
     private int profileWindow=-1;
     private boolean push(){return target!=null;}
-    private long deadline,chatReady;
+    private long deadline;
     private int window=-1;
     private String reply,hint="未打开指定 QQ 私聊";
     private QqReply(Context c,PendingIntent intent,String cmd,long at){
@@ -200,6 +200,7 @@ final class QqReply {
                 if(push() && !profileOpened)profile(root);
                 else scan(root);
             }else if(seen && root!=null){finish("已离开 QQ");return;}
+            else draft.resetWait();
         }catch(RuntimeException ex){finish("QQ 界面不可用");return;}
         if(active==this)main.postDelayed(poll,400);
     }
@@ -227,18 +228,14 @@ final class QqReply {
     }
     private void scan(AccessibilityNodeInfo root){
         AccessibilityNodeInfo title=one(root,"3it"),input=one(root,"input"),send=one(root,"send_btn");
-        if(!match(title)){hint="未匹配绑定的会话标题";return;}
-        if(input==null || !input.isEditable() || !input.isEnabled()){hint="无法确认输入框";return;}
-        if(window!=-1 && root.getWindowId()!=window){finish("会话窗口已切换");return;}
-        // QQ may restore an existing draft asynchronously after a profile launch.
-        if(push() && stage==ReplyRules.Stage.READ){
-            if(chatReady==0){
-                window=root.getWindowId();
-                chatReady=SystemClock.elapsedRealtime()+1500;
-            }
-            if(!text(input).isEmpty()){finish("已有草稿，未发送");return;}
-            if(SystemClock.elapsedRealtime()<chatReady)return;
+        if(!match(title)){
+            if(window!=-1){finish("会话标题已变化");return;}
+            hint="未匹配绑定的会话标题";return;
         }
+        if(input==null || !input.isEditable() || !input.isEnabled()){
+            draft.resetWait();hint="无法确认输入框";return;
+        }
+        if(window!=-1 && root.getWindowId()!=window){finish("会话窗口已切换");return;}
         Rect screen=new Rect();root.getBoundsInScreen(screen);
         Rect rect=new Rect();
         boolean incoming=false,outgoing=false;
@@ -252,14 +249,21 @@ final class QqReply {
             outgoing=rect.centerX()>screen.centerX() && reply.equals(text(n));
         }
         boolean authorized=push()?profileOpened:incoming;
-        if(!authorized && stage==ReplyRules.Stage.READ){hint="最近一条消息与指令不符";return;}
+        if(!authorized && stage==ReplyRules.Stage.READ){
+            draft.resetWait();hint="最近一条消息与指令不符";return;
+        }
+        if(window==-1)window=root.getWindowId();
         boolean ready=send!=null && send.isClickable() && send.isEnabled() && "发送".equals(text(send));
         if(stage==ReplyRules.Stage.VERIFY){
             hint=text(input).isEmpty()?"QQ 输入框内容被清空，未发送":"发送按钮不可用，未发送";
         }
-        switch(ReplyRules.decide(stage,true,authorized,outgoing,text(input),reply,ready)){
+        switch(draft.next(stage,authorized,outgoing,text(input),reply,ready,SystemClock.elapsedRealtime())){
             case TYPE:
-                window=root.getWindowId();
+                if(!title.refresh() || !match(title) || !input.refresh() || !input.isEditable() ||
+                    !input.isEnabled() || !text(input).isEmpty()){
+                    finish("输入前会话或草稿已变化");return;
+                }
+                if(stage==ReplyRules.Stage.VERIFY)Log.i("CheckinQQ","输入框持续为空，重新填写");
                 if(!fill(input,reply)){finish("输入失败");return;}
                 stage=ReplyRules.Stage.VERIFY;hint="没有可用的发送按钮";break;
             case SEND:
@@ -271,21 +275,19 @@ final class QqReply {
                 stage=ReplyRules.Stage.SENT;hint="已尝试发送，未确认气泡";
                 deadline=SystemClock.elapsedRealtime()+4000;
                 send.performAction(AccessibilityNodeInfo.ACTION_CLICK);break;
-            case STOP:finish("已有草稿或会话已变化");break;
+            case STOP:
+                finish(stage==ReplyRules.Stage.VERIFY && authorized && !outgoing && text(input).isEmpty()
+                    ?"三次重填后输入框仍为空，未发送":"已有草稿或会话已变化");break;
             case CONFIRMED:confirmed=true;finish("");break;
             case WAIT:break;
         }
     }
-    private static boolean isXiaomi(){
-        return "Xiaomi".equalsIgnoreCase(Build.MANUFACTURER) || "Redmi".equalsIgnoreCase(Build.BRAND);
-    }
-    private boolean returnToHelper(CheckService s){
+    private void returnToHelper(CheckService s){
         try{
             s.startActivity(new Intent(s,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
                 Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
-        }catch(RuntimeException e){return false;}
-        if(sleep)main.postDelayed(()->restoreAfterReturn(4),850);
-        return true;
+        }catch(RuntimeException e){Log.w("CheckinQQ","未能返回助手，跳过息屏");return;}
+        main.postDelayed(()->restoreAfterReturn(5),650);
     }
     // A service reconnect can interrupt the receipt check. Retry only screen restoration.
     private void restoreAfterReturn(int remaining){
@@ -295,15 +297,15 @@ final class QqReply {
             if(service!=null){
                 if(service.busy() || service.locked())return;
                 AccessibilityNodeInfo root=service.getRootInActiveWindow();
-                if(root!=null){
-                    boolean helper=context.getPackageName().contentEquals(String.valueOf(root.getPackageName()));
-                    boolean original=own(root) && root.getWindowId()==window && match(one(root,"3it"));
-                    if(helper || original)Log.i("CheckinQQ","回复结束"+service.restoreScreen());
-                    return;
+                if(MainActivity.focused && (root==null || context.getPackageName().contentEquals(String.valueOf(root.getPackageName())))){
+                    Log.i("CheckinQQ","已返回助手"+service.restoreScreen());return;
                 }
+                if(root!=null && !context.getPackageName().contentEquals(String.valueOf(root.getPackageName())) &&
+                    !(own(root) && root.getWindowId()==window && match(one(root,"3it"))))return;
             }
         }catch(RuntimeException ignored){return;}
-        if(remaining>0)main.postDelayed(()->restoreAfterReturn(remaining-1),500);
+        if(remaining>0)main.postDelayed(()->restoreAfterReturn(remaining-1),400);
+        else Log.w("CheckinQQ","未确认助手在前台，跳过息屏");
     }
     void finish(String reason){
         if(active!=this)return;
@@ -313,17 +315,18 @@ final class QqReply {
         try{
             AccessibilityNodeInfo root=s.getRootInActiveWindow();
             boolean qq=own(root);
-            if(qq && window==root.getWindowId() && match(one(root,"3it"))){
+            if(qq && window!=-1 && window==root.getWindowId() && match(one(root,"3it"))){
                 AccessibilityNodeInfo field=one(root,"input");
-                if(stage==ReplyRules.Stage.VERIFY && field!=null && reply.equals(text(field)))fill(field,"");
-                if(stage==ReplyRules.Stage.SENT){
-                    // MIUI can freeze this process as the launcher comes forward, even
-                    // with unrestricted battery use. Leave the chat via our own task.
-                    if(isXiaomi() && returnToHelper(s))return;
-                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+                if(field==null || !field.refresh())return;
+                // Leave user drafts untouched and never clear anything after a send click.
+                if(!text(field).isEmpty()){
+                    if(stage==ReplyRules.Stage.READ || !reply.equals(text(field)))return;
+                    if(stage==ReplyRules.Stage.VERIFY && !fill(field,""))return;
                 }
+                if(valid() && !s.busy() && StatsSync.active==null && !WakeActivity.busy())returnToHelper(s);
+                return;
             }
-            if(sleep && (qq || s.wecomForeground()))s.restoreScreen();
+            if(sleep && s.wecomForeground())s.restoreScreen();
         }catch(RuntimeException ignored){}
     }
 }

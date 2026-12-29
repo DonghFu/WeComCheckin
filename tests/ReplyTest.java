@@ -6,8 +6,42 @@ import static io.github.donghfu.checkin.ReplyRules.Stage.*;
 import static io.github.donghfu.checkin.ReplyRules.decide;
 
 public class ReplyTest {
+    private static void drafts(String reply){
+        ReplyRules.Draft d=new ReplyRules.Draft();
+        check(d.next(READ,true,false,"",reply,false,0)==WAIT);
+        check(d.next(READ,true,false,"",reply,false,1499)==WAIT);
+        check(d.next(READ,true,false,"",reply,false,1500)==TYPE);
+        check(d.next(VERIFY,true,false,"",reply,true,1900)==WAIT);
+        check(d.next(VERIFY,true,false,"",reply,true,2299)==WAIT);
+        check(d.next(VERIFY,true,false,"",reply,true,2300)==TYPE);
+        check(d.next(VERIFY,true,false,reply,reply,true,2700)==SEND);
+        for(long now=3100;now<7100;now+=400)
+            check(d.next(SENT,true,false,"",reply,true,now)==WAIT);
+        check(d.next(SENT,false,true,"",reply,false,7100)==CONFIRMED);
+
+        d=new ReplyRules.Draft();
+        check(d.next(READ,true,false,"",reply,false,0)==WAIT);
+        d.resetWait();
+        check(d.next(READ,true,false,"",reply,false,1600)==WAIT);
+        check(d.next(READ,true,false,"",reply,false,3100)==TYPE);
+        for(int i=0;i<4;i++){
+            check(d.next(VERIFY,true,false,"",reply,false,3500+i*800)==WAIT);
+            check(d.next(VERIFY,true,false,"",reply,false,3900+i*800)==(i<3?TYPE:STOP));
+        }
+        d=new ReplyRules.Draft();
+        check(d.next(READ,true,false,"",reply,false,0)==WAIT);
+        check(d.next(READ,true,false,"恢复的草稿",reply,true,1500)==STOP);
+        check(d.next(VERIFY,true,false,"用户输入",reply,true,1900)==STOP);
+        check(d.next(VERIFY,false,false,"",reply,true,2300)==STOP);
+        check(d.next(VERIFY,true,true,"",reply,true,2700)==STOP);
+        check(d.next(VERIFY,true,false,"",reply,false,3100)==WAIT);
+        check(d.next(VERIFY,true,false,reply,reply,false,3500)==WAIT);
+        check(d.next(VERIFY,true,false,"",reply,false,3900)==WAIT);
+        check(d.next(VERIFY,true,false,reply,reply,true,4300)==SEND);
+    }
     public static void main(String[] args){
         String reply=ReplyRules.message("状态","电量 50%\n计划已开启");
+        drafts(reply);
         check(reply.contains("电量 50%") && reply.contains("计划已开启"));
         check(decide(READ,true,true,false,"",reply,false)==TYPE);
         check(decide(READ,true,true,false,"旧草稿",reply,true)==STOP);

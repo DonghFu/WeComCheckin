@@ -57,7 +57,7 @@ public final class QueryActivity extends PanelActivity {
             refresh();
         });
         card.addView(reply,new LinearLayout.LayoutParams(-1,dp(54)));
-        text("开启后会唤醒手机并通过原通知打开 QQ，核对显示名和最新指令后自动发送。无法核验 QQ 号码，同名联系人可能收到结果。请使用独特备注。",14,MUTED,false);
+        text("开启后通过原通知打开 QQ，核对显示名和最新指令后自动发送。回复后返回助手并尝试息屏，原本亮屏时也会息屏。无法核验 QQ 号码，同名联系人可能收到结果。请使用独特备注。",14,MUTED,false);
         section("3   定时打卡 QQ 推送");
         pushState=text("",15,GREEN,true);
         text("自动打卡结束后通知大号，邮件设置不变。发送前核对好友 QQ 号、备注和私聊标题。需要已绑定的显示名与好友备注一致。",14,MUTED,false);

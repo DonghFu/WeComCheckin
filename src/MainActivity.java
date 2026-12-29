@@ -12,6 +12,7 @@ import android.widget.*;
 import java.util.Locale;
 
 public class MainActivity extends PanelActivity {
+    static boolean focused;
     private SharedPreferences prefs;
     private TextView mail,stats;
     private Button refreshStats;
@@ -76,7 +77,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.12.0",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.12.1",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
@@ -217,5 +218,8 @@ public class MainActivity extends PanelActivity {
     }
     final Runnable refresh=new Runnable(){public void run(){show();handler.postDelayed(this,1200);}};
     @Override public void onResume(){super.onResume();showDates();refresh.run();}
-    @Override public void onPause(){handler.removeCallbacks(refresh);super.onPause();}
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);focused=hasFocus;
+    }
+    @Override public void onPause(){focused=false;handler.removeCallbacks(refresh);super.onPause();}
 }
