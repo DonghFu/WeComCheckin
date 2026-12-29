@@ -1,6 +1,7 @@
 package io.github.donghfu.checkin;
 
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.Calendar;
 import static io.github.donghfu.checkin.RulesTest.check;
 
 /** Synthetic WeCom 5.0.16 UI shapes only. No device exports or chat data. */
@@ -9,7 +10,29 @@ public class PageTest {
         return new AccessibilityNodeInfo(id,text,y,height,clickable);
     }
     static AccessibilityNodeInfo screen(){return node("root","",0,2400,false);}
+    static void timeHint() {
+        AccessibilityNodeInfo button=node("ce0","",1331,368,true)
+            .add(node("ce7","下班打卡",1416,64,false))
+            .add(node("ce8","请17:30后打卡",1572,42,false));
+        AccessibilityNodeInfo root=screen().add(node("o7i","打卡",111,60,true)).add(button);
+        Calendar now=Calendar.getInstance();
+        now.set(2026,11,29,17,35,0);
+        check(WeComPage.read(root,now).button==null); // no range confirmation
+        root.add(node("oe","你已在打卡范围内",462,64,false));
+        for(int minute:new int[]{18,29,30,35,40}){
+            now.set(2026,11,29,17,minute,minute==29?59:0);
+            WeComPage page=WeComPage.read(root,now);
+            check(page.waiting==(minute<30));
+            check(page.direction==2 && page.button==(minute<30?null:button));
+        }
+        button.enabled=false;
+        check(WeComPage.read(root,now).button==null);
+        button.enabled=true;
+        root.add(node("other","请18:00后打卡",1650,42,false));
+        check(WeComPage.read(root,now).button==null && button.clicks==0);
+    }
     public static void main(String[] args) {
+        timeHint();
         AccessibilityNodeInfo tab=node("","",2129,69,true).add(node("","",2129,69,false)
             .add(node("icd","工作台",0,0,false)));
         WeComPage m=WeComPage.read(screen().add(node("o7y","消息",111,60,true)).add(tab));

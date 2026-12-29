@@ -77,7 +77,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.13.0",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.13.1",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");

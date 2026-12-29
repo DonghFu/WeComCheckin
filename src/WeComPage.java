@@ -3,6 +3,7 @@ package io.github.donghfu.checkin;
 import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayDeque;
+import java.util.Calendar;
 
 /** A snapshot of a single active WeCom window. No text is persisted. */
 public final class WeComPage {
@@ -11,7 +12,8 @@ public final class WeComPage {
     private int successes;
     final DailyStats stats=new DailyStats();
     AccessibilityNodeInfo statsTab,attendanceTab;
-    private final java.util.Calendar day=java.util.Calendar.getInstance();
+    private final Calendar day;
+    private WeComPage(Calendar day) { this.day=day; }
     private void observeResult(String text) {
         if(text.contains("人脸识别") || text.contains("刷脸") || text.contains("请拍照") ||
                 text.contains("拍照打卡") || text.contains("请确认") || text.equals("确认打卡"))
@@ -77,7 +79,11 @@ public final class WeComPage {
     }
 
     public static WeComPage read(AccessibilityNodeInfo root) {
-        WeComPage page = new WeComPage();
+        return read(root, Calendar.getInstance());
+    }
+
+    static WeComPage read(AccessibilityNodeInfo root, Calendar day) {
+        WeComPage page = new WeComPage(day);
         if (!own(root)) return page;
         root.getBoundsInScreen(page.window);
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
@@ -92,7 +98,7 @@ public final class WeComPage {
                 if (child!=null) queue.addLast(child);
             }
         }
-        if (!queue.isEmpty()) return new WeComPage();
+        if (!queue.isEmpty()) return new WeComPage(day);
         if (!page.range || !page.attendance || page.ambiguous || page.waiting || page.disabled || page.completed) page.button=null;
         if (page.duplicateEntry) page.entry=null;
         if (page.duplicateTab) page.workTab=null;
@@ -144,7 +150,7 @@ public final class WeComPage {
         observeResult(text);
         range |= "你已在打卡范围内".equals(text);
         completed |= text.startsWith("今日打卡已完成");
-        waiting |= text.contains("后打卡");
+        waiting |= Rules.waiting(text,day);
         int kind=Rules.action(key,text,true,true);
         if (kind!=0) {
             AccessibilityNodeInfo target=clickable(n,true);
