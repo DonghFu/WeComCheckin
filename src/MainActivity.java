@@ -76,7 +76,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.10.0",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.11.0",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
@@ -98,6 +98,13 @@ public class MainActivity extends PanelActivity {
             after.setOnCheckedChangeListener((v,b)->prefs.edit().putBoolean("sleepStats",b).apply());
             card.addView(after,new LinearLayout.LayoutParams(-1,dp(50)));
         }
+        CheckBox fresh=new CheckBox(this);
+        fresh.setText("每次从企微首页开始");
+        fresh.setTextSize(16);fresh.setTextColor(INK);
+        fresh.setChecked(prefs.getBoolean(WeComLaunch.FRESH,false));
+        fresh.setOnCheckedChangeListener((v,b)->prefs.edit().putBoolean(WeComLaunch.FRESH,b).apply());
+        card.addView(fresh,new LinearLayout.LayoutParams(-1,dp(50)));
+        text("查今日记录、重试和定时打卡前关闭企微旧页面再打开。未保存的编辑可能丢失。",14,MUTED,false);
         section("设备状态");
         service=text("",15,GREEN,true);
         summary=text("",14,MUTED,false);

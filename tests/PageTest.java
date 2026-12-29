@@ -14,8 +14,26 @@ public class PageTest {
             .add(node("icd","工作台",0,0,false)));
         WeComPage m=WeComPage.read(screen().add(node("o7y","消息",111,60,true)).add(tab));
         check(m.messages && !m.workbench && m.workTab==tab);
+        check(m.home() && m.canSwitchToWork());
+        check(!WeComPage.read(screen().add(node("o7y","消息",111,60,true))).home());
+        check(!WeComPage.read(screen().add(node("icd","工作台",2129,69,true))).home());
+        for(String other:new String[]{"邮件","文档","通讯录"}){
+            AccessibilityNodeInfo home=screen().add(node("o7y",other,111,60,false))
+                .add(node("icd",other,2129,69,true)).add(node("icd","工作台",2129,69,true));
+            check(WeComPage.read(home).canSwitchToWork() && WeComPage.read(home).home());
+            home.add(node("icd","工作台",2129,69,true));
+            check(!WeComPage.read(home).home());
+        }
+        for(String header:new String[]{"打卡","统计"}){
+            AccessibilityNodeInfo stale=screen().add(node("o7i",header,111,60,false))
+                .add(node("icd","文档",2129,69,true)).add(node("icd","工作台",2129,69,true));
+            check(!WeComPage.read(stale).home());
+        }
+        check(!WeComPage.read(screen().add(node("icd","文档",111,69,true))
+            .add(node("icd","工作台",2129,69,true))).home());
         AccessibilityNodeInfo entry=node("","",1199,283,true).add(node("mid1Txt","打卡",1378,49,false));
         WeComPage w=WeComPage.read(screen().add(node("o7y","工作台",111,60,true)).add(entry));
+        check(w.home() && !w.canSwitchToWork());
         check(w.workbench && w.entry==entry && !w.attendance);
         AccessibilityNodeInfo parent=node("ce0","",1331,368,true).add(node("ce7","上班",1447,64,false));
         AccessibilityNodeInfo s=screen().add(node("o7i","打卡",111,60,true)).add(parent);

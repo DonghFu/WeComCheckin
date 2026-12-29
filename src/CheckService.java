@@ -15,6 +15,7 @@ public final class CheckService extends AccessibilityService {
     private int priorResults;
     private Punch run;
     private boolean leftStats;
+    private WeComLaunch pendingLaunch;
     String sleepIfEnabled(){
         if(Build.VERSION.SDK_INT<28 || !Schedule.prefs(this).getBoolean("sleepAfter",false))return "";
         return restoreScreen();
@@ -75,6 +76,7 @@ public final class CheckService extends AccessibilityService {
         s.wasHere=false;
         s.submitted=false;
         s.leftStats=false;
+        s.pendingLaunch=null;
         s.hint="未找到企业微信窗口";
         s.deadline=SystemClock.elapsedRealtime()+(requested==0 ? 90000 : 30000);
         if(requested==0) {
@@ -89,9 +91,8 @@ public final class CheckService extends AccessibilityService {
             s.wasHere=true;
             Schedule.status(c,"正在从统计切回打卡页");
         } else {
-            Intent open=c.getPackageManager().getLaunchIntentForPackage(Rules.PKG);
-            if(open==null){s.finish("找不到企业微信");return;}
-            try{s.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+            try{s.pendingLaunch=WeComLaunch.open(s);}
+            catch(ActivityNotFoundException ex){s.finish("找不到企业微信启动入口");return;}
             catch(RuntimeException ex){s.finish("无法打开企业微信，请检查后台权限");return;}
             Schedule.status(c,"正在查找"+(requested==1?"上班":"下班")+"按钮");
         }
@@ -109,11 +110,14 @@ public final class CheckService extends AccessibilityService {
     private void scan() {
         AccessibilityNodeInfo root=getRootInActiveWindow();
         if(root==null || !Rules.PKG.contentEquals(String.valueOf(root.getPackageName()))) {
+            if(pendingLaunch!=null)pendingLaunch.missing(this);
             if(wasHere && direction!=0) finish("已离开企业微信，已停止");
             return;
         }
-        wasHere=true;
         WeComPage p=WeComPage.read(root);
+        if(pendingLaunch!=null && !p.home()){hint=WeComLaunch.WAITING;return;}
+        pendingLaunch=null;
+        wasHere=true;
         if(direction==0){
             SharedPreferences.Editor edit=Schedule.prefs(this).edit();
             if(p.messages)edit.putString("m",p.workTab==null?"标题已识别":"标题和工作台入口已识别");
@@ -143,7 +147,7 @@ public final class CheckService extends AccessibilityService {
             hint="未能从统计切回打卡页";
             return;
         }
-        if(p.messages) {
+        if(p.messages || p.canSwitchToWork()) {
             hint="未找到工作台入口";
             if(steps==0 && WeComPage.click(p.workTab))steps=1;
         } else if(p.workbench) {

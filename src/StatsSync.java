@@ -17,7 +17,8 @@ final class StatsSync {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable poll=this::check;
     private final long deadline=SystemClock.elapsedRealtime()+26000;
-    private boolean seen,tabSent,daySent,workSent,entrySent;
+    private WeComLaunch pendingLaunch;
+    private boolean seen,tabSent,daySent,workSent,entrySent,expandSent;
     private long selected,received;
     private int scrolls;
     private String sample="",hint="未找到企业微信";
@@ -68,9 +69,8 @@ final class StatsSync {
         CheckService s=CheckService.live;
         if(s==null || s.locked()){fail("无法唤醒或服务未连接");return;}
         if(task==null || before){
-            Intent intent=s.getPackageManager().getLaunchIntentForPackage(Rules.PKG);
-            if(intent==null){fail("未安装企业微信");return;}
-            try{s.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+            try{pendingLaunch=WeComLaunch.open(s);}
+            catch(ActivityNotFoundException e){fail("找不到企业微信启动入口");return;}
             catch(RuntimeException e){fail("无法打开企业微信");return;}
         }
         handler.postDelayed(poll,650);
@@ -85,8 +85,16 @@ final class StatsSync {
         try{
             AccessibilityNodeInfo root=s.getRootInActiveWindow();
             if(root!=null && Rules.PKG.contentEquals(String.valueOf(root.getPackageName()))){
-                seen=true;
-                read(WeComPage.read(root),now);
+                WeComPage page=WeComPage.read(root);
+                if(pendingLaunch!=null && !page.home()){
+                    hint=WeComLaunch.WAITING;
+                }else{
+                    pendingLaunch=null;
+                    seen=true;
+                    read(page,now);
+                }
+            }else if(pendingLaunch!=null){
+                pendingLaunch.missing(s);
             }else if(seen && root!=null){seen=false;fail("已离开企业微信");return;}
         }catch(RuntimeException e){fail("无法读取统计页面");return;}
         if(active==this)handler.postDelayed(poll,650);
@@ -95,6 +103,11 @@ final class StatsSync {
         DailyStats d=p.stats;
         if(d.daily){
             hint="未确认今日日期或统计明细";
+            if(d.collapsed){
+                hint="未能展开企微日历";
+                if(!expandSent && d.canExpand())expandSent=WeComPage.click(d.expand);
+                return;
+            }
             if(d.today==null || !d.sunday || !d.monthMatches){
                 if(d.dayTab!=null && !daySent){daySent=WeComPage.click(d.dayTab);}
                 return;
@@ -113,7 +126,7 @@ final class StatsSync {
         if(p.attendance){
             hint="未找到统计标签";
             if(!tabSent && p.statsTab!=null)tabSent=WeComPage.click(p.statsTab);
-        }else if((task==null || before) && p.messages){
+        }else if((task==null || before) && (p.messages || p.canSwitchToWork())){
             hint="未找到工作台";
             if(!workSent)workSent=WeComPage.click(p.workTab);
         }else if((task==null || before) && p.workbench){

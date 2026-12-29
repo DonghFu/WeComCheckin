@@ -30,7 +30,16 @@ public final class WeComPage {
     }
     public AccessibilityNodeInfo workTab, entry, button, scroller;
     public int direction;
-    private boolean duplicateTab, duplicateEntry;
+    private boolean duplicateTab, duplicateEntry, mainTab, workLabel;
+    // The launcher sometimes restores Mail, Documents or Contacts. Require a second
+    // known navigation label and a single clickable work tab on those pages.
+    boolean canSwitchToWork(){
+        return !attendance && !stats.daily && !workbench && workTab!=null &&
+            (messages || (mainTab && workLabel));
+    }
+    boolean home(){
+        return !attendance && !stats.daily && (workbench || canSwitchToWork());
+    }
     private final Rect window = new Rect();
 
     private static boolean own(AccessibilityNodeInfo n) {
@@ -38,6 +47,7 @@ public final class WeComPage {
     }
 
     static String id(AccessibilityNodeInfo n) {
+        if(n==null)return "";
         String s = n.getViewIdResourceName();
         return s != null && s.startsWith(Rules.PREFIX) ? s.substring(Rules.PREFIX.length()) : "";
     }
@@ -91,12 +101,19 @@ public final class WeComPage {
         String text=value==null ? "" : value.toString().trim();
         String key=id(n);
         // The tab label may have zero bounds on WeCom 5.0.16. Its clickable parent must be visible.
+        if("icd".equals(key) && ("消息".equals(text) || "通讯录".equals(text) ||
+                "邮件".equals(text) || "文档".equals(text))){
+            AccessibilityNodeInfo other=clickable(n,false);
+            if(other!=null && bounds(other).centerY()>window.top+window.height()*0.72
+                    && bounds(other).width()<window.width()/2)mainTab=true;
+        }
         if ("工作台".equals(text) && !"o7y".equals(key) && !"lkw".equals(key)) {
             AccessibilityNodeInfo tab=clickable(n,false);
             if (tab!=null && bounds(tab).centerY()>window.top+window.height()*0.72
                     && bounds(tab).width()<window.width()/2) {
                 if (workTab!=null && !workTab.equals(tab)) duplicateTab=true;
                 workTab=tab;
+                workLabel|="icd".equals(key);
             }
         }
         if(("统计".equals(text) && "aua".equals(key)) || ("打卡".equals(text) && "aqz".equals(key))){

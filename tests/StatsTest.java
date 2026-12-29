@@ -13,10 +13,11 @@ public class StatsTest {
         return node("lr2","",740,200,true)
             .add(node("n1k","",740,100,false).add(node("dgt",required,750,60,false))).add(details);
     }
-    static AccessibilityNodeInfo report(){
+    static AccessibilityNodeInfo report(){return report(42);}
+    static AccessibilityNodeInfo report(int cells){
         Calendar now=Calendar.getInstance();
         AccessibilityNodeInfo grid=node("grid","",420,180,false);
-        for(int i=0;i<42;i++)grid.add(node("","",420,50,true));
+        for(int i=0;i<cells;i++)grid.add(node("","",420,50,true));
         return screen().add(node("o7i","统计",110,60,true))
             .add(node("au9",String.format(Locale.CHINA,"%1$tY年%1$tm月",now),220,50,false))
             .add(node("c0s","日",395,25,false))
@@ -26,6 +27,21 @@ public class StatsTest {
     public static void main(String[] args){
         check(DailyStats.index(new GregorianCalendar(2025,5,1))==0);
         check(DailyStats.index(new GregorianCalendar(2024,1,29))==32);
+        AccessibilityNodeInfo toggle=node("c0b","",570,48,true).add(node("c0c","",580,26,false));
+        DailyStats week=WeComPage.read(report(7).add(toggle)).stats;
+        check(week.canExpand() && week.today==null && week.expand==toggle && !week.valid());
+        check(toggle.clicks==0);
+        check(!WeComPage.read(report(7)).stats.canExpand());
+        check(!WeComPage.read(report(7).add(node("c0b","",570,48,true))).stats.canExpand());
+        check(!WeComPage.read(report(42).add(toggle)).stats.canExpand());
+        check(!WeComPage.read(report(14).add(toggle)).stats.canExpand());
+        check(!WeComPage.read(report(7).add(toggle).add(toggle)).stats.canExpand());
+        DailyStats missing=WeComPage.read(report().add(row("上班","08:30","未打卡  |  处理异常"))
+            .add(row("下班","17:30",null))).stats;
+        check(missing.valid() && missing.forSlot(0).status.equals("未打卡") && missing.forSlot(0).actual.isEmpty());
+        check(DailyStats.decode("上班","08:30","迟到（08:50）｜处理异常").actual.equals("08:50"));
+        check(DailyStats.decode("上班","08:30","未打卡 | 其他") == null);
+        check(DailyStats.decode("上班","08:30","| 处理异常") == null);
         DailyStats s=WeComPage.read(report().add(row("上班","08:00","正常 (08:17)"))
             .add(row("下班(晚到晚走 i)","18:17",null))).stats;
         check(s.valid());

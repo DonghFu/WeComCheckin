@@ -21,7 +21,11 @@ final class DailyStats {
     }
     final List<Entry> entries=new ArrayList<>();
     boolean daily,heading,invalid,monthMatches,sunday;
-    AccessibilityNodeInfo today,dayTab;
+    boolean collapsed;
+    AccessibilityNodeInfo today,dayTab,expand;
+    boolean canExpand(){
+        return daily && collapsed && sunday && monthMatches && expand!=null && !invalid;
+    }
     static int index(Calendar day){
         Calendar first=(Calendar)day.clone();
         first.set(Calendar.DAY_OF_MONTH,1);
@@ -32,6 +36,8 @@ final class DailyStats {
         if(direction==0 || !Punch.CLOCK.matcher(required).matches())return null;
         if(result.isEmpty())return new Entry(direction,required,"","未显示打卡记录");
         String compact=Punch.compact(result).replace('（','(').replace('）',')');
+        // WeCom may append a separate action label to a status in the same text node.
+        compact=compact.replaceFirst("[|｜]处理异常$","");
         Matcher match=ROW.matcher(compact);
         if(match.matches())return new Entry(direction,required,match.group(2),match.group(1));
         if(compact.matches("未打卡|缺卡|缺勤|未到时间|无需打卡|待打卡|休息|旷工"))
@@ -66,10 +72,18 @@ final class DailyStats {
                 monthMatches=m.matches() && Integer.parseInt(m.group(1))==day.get(Calendar.YEAR)
                     && Integer.parseInt(m.group(2))==day.get(Calendar.MONTH)+1;
                 break;
+            case "c0b":
+                if(n.isEnabled() && n.isClickable() && n.getChildCount()==1 &&
+                        "c0c".equals(WeComPage.id(n.getChild(0)))){
+                    if(expand!=null)invalid=true;
+                    expand=n;
+                }
+                break;
             case "c1o":
                 if(n.getChildCount()!=1)return;
                 AccessibilityNodeInfo grid=n.getChild(0);
                 if(!WeComPage.visible(grid) || !"android.widget.GridView".contentEquals(String.valueOf(grid.getClassName())))return;
+                if(grid.getChildCount()==7){collapsed=true;return;}
                 int position=index(day);
                 if(grid.getChildCount()<28 || position>=grid.getChildCount())return;
                 AccessibilityNodeInfo cell=grid.getChild(position);
@@ -80,7 +94,7 @@ final class DailyStats {
         }
     }
     boolean valid(){
-        if(invalid || !heading || !daily || !monthMatches || !sunday || today==null)return false;
+        if(invalid || collapsed || !heading || !daily || !monthMatches || !sunday || today==null)return false;
         if(entries.size()!=2 && entries.size()!=4)return false;
         for(int i=0;i<entries.size();i++)if(entries.get(i).direction!=1+i%2)return false;
         return true;
