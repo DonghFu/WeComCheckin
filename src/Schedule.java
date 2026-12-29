@@ -106,21 +106,36 @@ public class Schedule extends BroadcastReceiver {
         p.edit().putBoolean("approved",true).apply();
         return "自动打卡已启动，仅按未来时段执行";
     }
-    static synchronized void plan(Context c) {
+    private static void setClock(Context c,AlarmManager am,long at,PendingIntent call){
+        // Tapping the system's next-alarm indicator must only show settings.
+        Intent open=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent show=PendingIntent.getActivity(c,0,open,PendingIntent.FLAG_IMMUTABLE);
+        am.setAlarmClock(new AlarmManager.AlarmClockInfo(at,show),call);
+    }
+    static void plan(Context c) {plan(c,-1);}
+    private static synchronized void plan(Context c,int fired) {
         AlarmManager am=c.getSystemService(AlarmManager.class);
         SharedPreferences p=prefs(c);
         boolean armed=p.getBoolean("armed",false);
         Set<String> dates=excluded(c);
         long earliest=0,now=System.currentTimeMillis();
         for(int i=0;i<4;i++) {
+            // Leave other slots intact, including broadcasts already queued for delivery.
+            if(fired>=0 && i!=fired){
+                long due=p.getLong("due"+i,0);
+                if(due>0 && (earliest==0 || due<earliest))earliest=due;
+                continue;
+            }
             long at=armed && allowed(c) && p.getBoolean("use"+i,i==0||i==3)
                 ? CalendarPlan.next(now,p.getInt("t"+i,DEFAULTS[i]),p.getInt("days",31),dates) : 0;
+            if(at>0 && at==p.getLong("handled"+i,0))
+                at=CalendarPlan.next(at,p.getInt("t"+i,DEFAULTS[i]),p.getInt("days",31),dates);
             Intent job=new Intent(c,Schedule.class).setAction(FIRE).putExtra("slot",i).putExtra("at",at);
             PendingIntent call=PendingIntent.getBroadcast(c,i,job,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             am.cancel(call);
             if(at>0) {
                 try {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,call);
+                    setClock(c,am,at,call);
                     earliest=earliest==0?at:Math.min(earliest,at);
                 } catch(SecurityException e) {at=0;}
             }
@@ -143,13 +158,14 @@ public class Schedule extends BroadcastReceiver {
         AlarmManager am=c.getSystemService(AlarmManager.class);
         am.cancel(pi);
         if(!cancel){
-            try{am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi);}
+            try{setClock(c,am,at,pi);}
             catch(SecurityException e){status(c,"未获精确闹钟权限");return;}
         }
         p.edit().putLong("trial",at).apply();
         status(c,cancel?"已取消测试":"请现在按电源键息屏，15 秒后只测试唤醒");
     }
     @Override public void onReceive(Context c,Intent intent) {
+        long received=System.currentTimeMillis();
         SharedPreferences p=prefs(c);
         if(TRIAL.equals(intent.getAction())){
             long at=intent.getLongExtra("at",0);
@@ -164,10 +180,20 @@ public class Schedule extends BroadcastReceiver {
         if(!FIRE.equals(intent.getAction())) {p.edit().remove("trial").apply();plan(c);return;}
         int slot=intent.getIntExtra("slot",-1);
         long at=intent.getLongExtra("at",0);
-        if(slot<0 || slot>3 || at<=0 || !p.getBoolean("armed",false) || p.getLong("due"+slot,0)!=at) return;
-        long age=System.currentTimeMillis()-at;
-        if(age>=0 && age<120000 && todayAllowed(c) && CalendarPlan.key(at).equals(CalendarPlan.key(System.currentTimeMillis()))) WakeActivity.start(c,new Punch(slot,at));
-        else failed(c,new Punch(slot,at),"任务已过期，已跳过");
-        plan(c);
+        if(slot<0 || slot>=NAMES.length || !CalendarPlan.currentAlarm(at,p.getLong("due"+slot,0),
+                p.getLong("handled"+slot,0),p.getBoolean("armed",false)))return;
+        if(received<at){plan(c,slot);return;}
+        Punch run=new Punch(slot,at);
+        run.received=received;
+        android.util.Log.i("CheckinAlarm",NAMES[slot]+" 计划 "+Punch.clock(at)+run.timing());
+        p.edit().putLong("handled"+slot,at).apply();
+        plan(c,slot);
+        if(!todayAllowed(c) || !CalendarPlan.key(at).equals(CalendarPlan.key(received)))
+            failed(c,run,"日期已变化或当天无计划，已跳过");
+        else if(!CalendarPlan.inWindow(at,received))
+            failed(c,run,"闹钟延迟超过 "+CalendarPlan.GRACE_MINUTES+" 分钟，已跳过");
+        else if(p.getLong("remoteClick"+slot,0)>=at)
+            result(c,run,Mail.Outcome.UNKNOWN,"此时段已提交过，未重复点击，请核对企微统计");
+        else WakeActivity.start(c,run);
     }
 }

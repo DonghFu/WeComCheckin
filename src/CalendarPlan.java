@@ -6,6 +6,14 @@ import java.util.Set;
 
 /** Local civil dates: a trip or a timezone change does not turn a day off into a UTC instant. */
 final class CalendarPlan {
+    static final int GRACE_MINUTES=5;
+    static boolean inWindow(long planned,long received){
+        return planned>0 && received>=planned && received-planned<=GRACE_MINUTES*60000L &&
+            key(planned).equals(key(received));
+    }
+    static boolean currentAlarm(long planned,long due,long handled,boolean armed){
+        return armed && planned>0 && planned==due && planned!=handled;
+    }
     static String key(Calendar day) {
         return String.format(Locale.ROOT,"%04d-%02d-%02d",day.get(Calendar.YEAR),
             day.get(Calendar.MONTH)+1,day.get(Calendar.DAY_OF_MONTH));

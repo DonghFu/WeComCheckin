@@ -10,7 +10,7 @@ final class Punch {
     final String command,session;
     final boolean restore;
     boolean remote(){return command!=null;}
-    long clicked;
+    long received,clicked;
     String recorded="";
     Punch(int slot,long planned){this(slot,planned,null,null,false);}
     Punch(int slot,long planned,String command,String session,boolean restore){
@@ -22,9 +22,16 @@ final class Punch {
     static String compact(String text){return text.replace('：',':').replace(" ","").replace("·","").replace("\n","");}
     static String hm(int minutes){return String.format(Locale.ROOT,"%02d:%02d",minutes/60,minutes%60);}
     static String clock(long time){return String.format(Locale.ROOT,"%tT",time);}
+    String timing(){
+        if(remote() || received==0)return "";
+        long delay=received-planned;
+        String delta=delay<0?"提前 "+(-delay)+" 毫秒":
+            delay<1000?"延迟 "+delay+" 毫秒":"延迟 "+(delay/1000)+" 秒";
+        return "　闹钟送达 "+clock(received)+"（"+delta+"）";
+    }
     String details(String outcome,String reason){
         return (remote()?"QQ 重试请求 ":"计划 ")+String.format(Locale.ROOT,"%tR",planned)
-            +"　助手点击 "+(clicked==0?"未点击":clock(clicked))
+            +timing()+"　助手点击 "+(clicked==0?"未点击":clock(clicked))
             +"\n企微实际时间 "+(recorded.isEmpty()?"未读取到":recorded)
             +"　"+Query.result(outcome)+"\n"+reason;
     }

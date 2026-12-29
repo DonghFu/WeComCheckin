@@ -128,6 +128,9 @@ public final class CheckService extends AccessibilityService {
         }
         if(!Schedule.prefs(this).getBoolean("armed",false)){finish("任务已关闭");return;}
         if(!Schedule.todayAllowed(this)){finish("当天无计划，已跳过");return;}
+        if(!run.remote() && !submitted && !CalendarPlan.key(run.planned).equals(CalendarPlan.key(System.currentTimeMillis()))){
+            finish("日期已变化，已停止");return;
+        }
         if(run.remote() && !submitted && !RemoteControl.current(this,run)){
             finish("授权或日期已变化，取消重试");return;
         }
