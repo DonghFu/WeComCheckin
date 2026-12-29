@@ -10,6 +10,8 @@ final class Punch {
     final String command,session;
     final boolean restore;
     boolean remote(){return command!=null;}
+    int retry;
+    boolean automaticRetry(){return !remote() && retry>0;}
     long received,clicked;
     String recorded="";
     Punch(int slot,long planned){this(slot,planned,null,null,false);}
@@ -31,7 +33,8 @@ final class Punch {
     }
     String details(String outcome,String reason){
         return (remote()?"QQ 重试请求 ":"计划 ")+String.format(Locale.ROOT,"%tR",planned)
-            +timing()+"　助手点击 "+(clicked==0?"未点击":clock(clicked))
+            +timing()+(automaticRetry()?"\n自动重试 "+retry+"/"+RetryPolicy.MAX:"")
+            +"　助手点击 "+(clicked==0?"未点击":clock(clicked))
             +"\n企微实际时间 "+(recorded.isEmpty()?"未读取到":recorded)
             +"　"+Query.result(outcome)+"\n"+reason;
     }

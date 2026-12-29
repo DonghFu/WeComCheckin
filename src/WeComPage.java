@@ -7,12 +7,15 @@ import java.util.ArrayDeque;
 /** A snapshot of a single active WeCom window. No text is persisted. */
 public final class WeComPage {
     public boolean messages, workbench, attendance, range, completed, ambiguous, waiting;
-    public boolean disabled, needsAttention, failed;
+    public boolean disabled, needsAttention, failed,verification;
     private int successes;
     final DailyStats stats=new DailyStats();
     AccessibilityNodeInfo statsTab,attendanceTab;
     private final java.util.Calendar day=java.util.Calendar.getInstance();
     private void observeResult(String text) {
+        if(text.contains("人脸识别") || text.contains("刷脸") || text.contains("请拍照") ||
+                text.contains("拍照打卡") || text.contains("请确认") || text.equals("确认打卡"))
+            verification=true;
         if (text.contains("打卡失败")) failed=true;
         if (text.contains("失败") || text.contains("请确认") || text.contains("请拍照") ||
             text.contains("人脸识别") || text.equals("确定") || text.equals("确认打卡")) needsAttention=true;

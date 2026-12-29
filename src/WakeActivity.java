@@ -35,13 +35,15 @@ public final class WakeActivity extends Activity {
                 started,sent,SystemClock.elapsedRealtime()>=end);
         }
         final Runnable timeout=()->fail("唤醒超时，请检查锁屏显示和后台弹出权限");
-        void fail(String cause){
+        void fail(String cause){fail(cause,true);}
+        void fail(String cause,boolean retry){
             if (pending!=this) return;
             pending=null;
             main.removeCallbacks(timeout);
             if(reply!=null)reply.finish(cause);
-            else if(sync!=null)sync.fail(cause);
+            else if(sync!=null){if(retry)sync.fail(cause);else sync.stop(cause);}
             else if(test)status(cause);
+            else if(!retry)Schedule.result(context,run,Mail.Outcome.FAILED,cause);
             else Schedule.failed(context,run,cause);
         }
         void status(String text){
@@ -101,7 +103,7 @@ public final class WakeActivity extends Activity {
         pending=a;
         WakePolicy.Action action=a.state(false,false);
         if(action==WakePolicy.Action.READY){a.complete();return;}
-        if(action!=WakePolicy.Action.WAKE){a.fail("需要解锁，已跳过");return;}
+        if(action!=WakePolicy.Action.WAKE){a.fail("需要解锁，已跳过",false);return;}
         a.status(a.off?"检测到息屏，正在唤醒":"正在确认滑动锁屏");
         main.postDelayed(a.timeout,LIMIT);
         try{
@@ -140,7 +142,7 @@ public final class WakeActivity extends Activity {
         if(isFinishing() || current!=pending || current==null){finish();return;}
         switch(current.state(true,requested)){
             case STOP:
-                current.fail("未确认解锁，已停止");finish();return;
+                current.fail("未确认解锁，已停止",false);finish();return;
             case READY:
                 current.complete();finish();return;
             case DISMISS_SWIPE:
@@ -148,12 +150,12 @@ public final class WakeActivity extends Activity {
                 requested=true;
                 KeyguardManager k=getSystemService(KeyguardManager.class);
                 if(k.isDeviceSecure() || k.isKeyguardSecure() || k.isDeviceLocked()){
-                    current.fail("设备要求验证，已停止");finish();return;
+                    current.fail("设备要求验证，已停止",false);finish();return;
                 }
                 if(Build.VERSION.SDK_INT>=26){
                     try{
                         k.requestDismissKeyguard(this,new KeyguardManager.KeyguardDismissCallback(){
-                            @Override public void onDismissCancelled(){current.fail("解锁已取消");}
+                            @Override public void onDismissCancelled(){current.fail("解锁已取消",false);}
                             @Override public void onDismissError(){current.fail("系统未允许解除滑动锁屏");}
                         });
                     }catch(RuntimeException ex){current.fail("系统未允许解除滑动锁屏");}

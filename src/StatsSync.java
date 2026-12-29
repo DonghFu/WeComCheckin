@@ -41,12 +41,19 @@ final class StatsSync {
     static void precheck(Context c,Punch retry){
         start(c,new StatsSync(c,null,retry,true));
     }
+    static void cancelScheduled(){
+        StatsSync running=active;
+        if(running!=null && running.task!=null && !running.task.remote()){
+            active=null;
+            running.handler.removeCallbacks(running.poll);
+        }
+    }
     private static void start(Context c,StatsSync sync){
         CheckService s=CheckService.live;
         long next=Schedule.prefs(c).getLong("next",0);
         if(s==null){sync.reject("无障碍服务未连接");return;}
         if(active!=null || QqReply.busy() || WakeActivity.busy() || s.busy() ||
-                (next>0 && Math.abs(next-sync.started)<(sync.before?105000:60000))){
+                (next>0 && Math.abs(next-sync.started)<(sync.before?RetryPolicy.NEXT_GUARD:60000))){
             sync.reject("有其他任务或即将到达打卡时间");return;
         }
         active=sync;
@@ -54,7 +61,8 @@ final class StatsSync {
         WakeActivity.forStats(c,sync);
     }
     private void reject(String why){
-        if(before)MailJob.query(context,task.command,task.planned,why+"，未重试");
+        if(before && task.automaticRetry())Schedule.failed(context,task,why+"，未执行本次重试");
+        else if(before)MailJob.query(context,task.command,task.planned,why+"，未重试");
         else reply(why,false);
     }
     static void afterPunch(CheckService s,Punch run){
@@ -69,7 +77,7 @@ final class StatsSync {
         CheckService s=CheckService.live;
         if(s==null || s.locked()){fail("无法唤醒或服务未连接");return;}
         if(task==null || before){
-            try{pendingLaunch=WeComLaunch.open(s);}
+            try{pendingLaunch=WeComLaunch.open(s,before && task.automaticRetry());}
             catch(ActivityNotFoundException e){fail("找不到企业微信启动入口");return;}
             catch(RuntimeException e){fail("无法打开企业微信");return;}
         }
@@ -86,6 +94,7 @@ final class StatsSync {
             AccessibilityNodeInfo root=s.getRootInActiveWindow();
             if(root!=null && Rules.PKG.contentEquals(String.valueOf(root.getPackageName()))){
                 WeComPage page=WeComPage.read(root);
+                if(task!=null && page.verification && !page.home()){stop("需要本人验证，已停止");return;}
                 if(pendingLaunch!=null && !page.home()){
                     hint=WeComLaunch.WAITING;
                 }else{
@@ -137,6 +146,12 @@ final class StatsSync {
         }else hint="请检查企微登录状态和当前页面";
     }
     void fail(String message){finish(null,message);}
+    void stop(String message){
+        if(active!=this)return;
+        if(task==null){fail(message);return;}
+        handler.removeCallbacks(poll);active=null;
+        Schedule.result(context,task,Mail.Outcome.UNKNOWN,message);
+    }
     private void finish(DailyStats stats,String error){
         if(active!=this)return;
         handler.removeCallbacks(poll);active=null;
@@ -145,15 +160,22 @@ final class StatsSync {
         CheckService s=CheckService.live;
         boolean sleep=stats!=null && Schedule.prefs(context).getBoolean("sleepStats",false);
         if(before){
-            if(!RemoteControl.current(context,task)){
-                Schedule.failed(context,task,"授权或计划已变化，未重试");return;
+            boolean auto=task.automaticRetry();
+            if(!(auto?RetryAlarm.enabled(context,task):RemoteControl.current(context,task))){
+                Schedule.result(context,task,Mail.Outcome.FAILED,"授权或计划已变化，未重试");return;
             }
-            Remote.Decision decision=Remote.decide(stats,task.slot);
+            if(auto && stats==null){
+                Schedule.recover(context,task,Mail.Outcome.UNKNOWN,"无法确认今日统计，"+error,false);return;
+            }
+            Remote.Decision decision=auto?RetryPolicy.decide(stats,task.slot):Remote.decide(stats,task.slot);
             Log.i("CheckinStats","重试前核对 "+decision);
             if(decision==Remote.Decision.RETRY){
                 if(QueryReport.alreadyRecorded(context,task)){
                     Schedule.result(context,task,Mail.Outcome.UNKNOWN,"今天曾读到该时段的打卡记录，本次统计不一致，未重试");
                     return;
+                }
+                if(auto && System.currentTimeMillis()-Schedule.prefs(context).getLong("remoteClick"+task.slot,0)<RetryPolicy.CLICK_GAP){
+                    Schedule.recover(context,task,Mail.Outcome.UNKNOWN,"刚刚已提交过该时段，未重复点击",false);return;
                 }
                 CheckService.begin(context,task);
                 return;
@@ -175,7 +197,7 @@ final class StatsSync {
                 String reason=row==null?"统计刷新失败，"+error:"企微统计 · "+row.text();
                 Mail.Outcome outcome=row!=null && ("缺卡".equals(row.status)||"未打卡".equals(row.status))?
                     Mail.Outcome.FAILED:Mail.Outcome.UNKNOWN;
-                Schedule.result(context,task,outcome,reason+"，请核对",sleep);
+                Schedule.recover(context,task,outcome,reason+"，请核对",sleep);
             }
             return;
         }

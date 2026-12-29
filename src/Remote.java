@@ -46,11 +46,6 @@ final class Remote {
     static Decision decide(DailyStats stats,int slot){
         if(stats==null || !stats.valid() || stats.entries.size()!=2 || (slot!=0 && slot!=3))
             return Decision.SKIP;
-        DailyStats.Entry row=stats.forSlot(slot);
-        if(!row.actual.isEmpty())return Decision.RECORDED;
-        if(!row.status.matches("未显示打卡记录|未打卡|缺卡|待打卡"))return Decision.SKIP;
-        // If check-out already exists, never attempt a new check-in on that day.
-        if(slot==0 && !stats.forSlot(3).actual.isEmpty())return Decision.SKIP;
-        return Decision.RETRY;
+        return RetryPolicy.decide(stats,slot);
     }
 }

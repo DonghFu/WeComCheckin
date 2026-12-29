@@ -49,7 +49,16 @@ public class Schedule extends BroadcastReceiver {
         if(restore && service!=null && !service.locked() && service.wecomForeground())service.restoreScreen();
     }
     static void failed(Context c,Punch run,String msg){
-        result(c,run,Mail.Outcome.FAILED,msg);
+        recover(c,run,Mail.Outcome.FAILED,msg,false);
+    }
+    static void recover(Context c,Punch run,Mail.Outcome outcome,String msg,boolean restore){
+        if(RetryAlarm.enqueue(c,run,msg)){
+            CheckService s=CheckService.live;
+            if(s!=null && !s.busy() && StatsSync.active==null && !WakeActivity.busy() &&
+                    !QqReply.busy() && !s.locked() && s.wecomForeground())s.restoreScreen();
+            return;
+        }
+        result(c,run,outcome,msg,restore);
     }
     static boolean allowed(Context c) {
         return Build.VERSION.SDK_INT<31 || c.getSystemService(AlarmManager.class).canScheduleExactAlarms();
@@ -67,10 +76,12 @@ public class Schedule extends BroadcastReceiver {
         if(skip) dates.add(day); else dates.remove(day);
         prefs(c).edit().putStringSet("excluded",dates).apply();
         if(skip && day.equals(CalendarPlan.key(System.currentTimeMillis()))){
+            RetryAlarm.cancelAll(c);
+            StatsSync.cancelScheduled();
             WakeActivity.cancel();
             CheckService.liveStop();
         }
-        plan(c);
+        plan(c,-1);
     }
     static synchronized String control(Context c,boolean enable){
         SharedPreferences p=prefs(c);
@@ -78,6 +89,7 @@ public class Schedule extends BroadcastReceiver {
         if(!enable){
             if(active){
                 p.edit().putBoolean("armed",false).putBoolean("approved",true).apply();
+                StatsSync.cancelScheduled();
                 WakeActivity.cancel();
                 CheckService.liveStop();
             }
@@ -106,13 +118,13 @@ public class Schedule extends BroadcastReceiver {
         p.edit().putBoolean("approved",true).apply();
         return "自动打卡已启动，仅按未来时段执行";
     }
-    private static void setClock(Context c,AlarmManager am,long at,PendingIntent call){
+    static void setClock(Context c,AlarmManager am,long at,PendingIntent call){
         // Tapping the system's next-alarm indicator must only show settings.
         Intent open=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent show=PendingIntent.getActivity(c,0,open,PendingIntent.FLAG_IMMUTABLE);
         am.setAlarmClock(new AlarmManager.AlarmClockInfo(at,show),call);
     }
-    static void plan(Context c) {plan(c,-1);}
+    static void plan(Context c) {RetryAlarm.cancelAll(c);plan(c,-1);}
     private static synchronized void plan(Context c,int fired) {
         AlarmManager am=c.getSystemService(AlarmManager.class);
         SharedPreferences p=prefs(c);
@@ -166,6 +178,7 @@ public class Schedule extends BroadcastReceiver {
     }
     @Override public void onReceive(Context c,Intent intent) {
         long received=System.currentTimeMillis();
+        if(RetryAlarm.ACTION.equals(intent.getAction())){RetryAlarm.receive(c,intent,received);return;}
         SharedPreferences p=prefs(c);
         if(TRIAL.equals(intent.getAction())){
             long at=intent.getLongExtra("at",0);
@@ -189,9 +202,9 @@ public class Schedule extends BroadcastReceiver {
         p.edit().putLong("handled"+slot,at).apply();
         plan(c,slot);
         if(!todayAllowed(c) || !CalendarPlan.key(at).equals(CalendarPlan.key(received)))
-            failed(c,run,"日期已变化或当天无计划，已跳过");
+            result(c,run,Mail.Outcome.FAILED,"日期已变化或当天无计划，已跳过");
         else if(!CalendarPlan.inWindow(at,received))
-            failed(c,run,"闹钟延迟超过 "+CalendarPlan.GRACE_MINUTES+" 分钟，已跳过");
+            result(c,run,Mail.Outcome.FAILED,"闹钟延迟超过 "+CalendarPlan.GRACE_MINUTES+" 分钟，已跳过");
         else if(p.getLong("remoteClick"+slot,0)>=at)
             result(c,run,Mail.Outcome.UNKNOWN,"此时段已提交过，未重复点击，请核对企微统计");
         else WakeActivity.start(c,run);

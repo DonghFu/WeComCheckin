@@ -30,7 +30,7 @@ final class QueryReport {
         String min=CalendarPlan.key(cut);
         SharedPreferences.Editor e=h.edit().putString(key+".stats",stats.summary())
             .putLong(key+".synced",now);
-        for(int slot:new int[]{0,3}){
+        for(int slot:stats.entries.size()==4?new int[]{0,1,2,3}:new int[]{0,3}){
             if(!stats.forSlot(slot).actual.isEmpty())e.putBoolean(key+".verified"+slot,true);
         }
         for(String date:h.getAll().keySet())if(date.compareTo(min)<0)e.remove(date);

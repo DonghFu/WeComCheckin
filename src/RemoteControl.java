@@ -36,7 +36,7 @@ final class RemoteControl {
             Calendar t=Calendar.getInstance();
             int slot=Remote.slot(command,t.get(Calendar.HOUR_OF_DAY)*60+t.get(Calendar.MINUTE),times[0],times[3]);
             if(slot<0)response="今日还没有到点的时段，请明确指定上班或下班";
-            else if(now-p.getLong("remoteClick"+slot,0)<120000)
+            else if(now-p.getLong("remoteClick"+slot,0)<RetryPolicy.CLICK_GAP)
                 response="刚刚已提交过该时段，请先发送「结果」核对";
             else{
                 Punch retry=new Punch(slot,now,command,session,!c.getSystemService(PowerManager.class).isInteractive());

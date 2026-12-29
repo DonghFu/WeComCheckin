@@ -32,8 +32,11 @@ final class WeComLaunch {
 
     // Keep a pending launch until a home tab has been recognized.
     static WeComLaunch open(CheckService service){
+        return open(service,false);
+    }
+    static WeComLaunch open(CheckService service,boolean forceFresh){
         Intent launcher=launcher(service);
-        boolean fresh=Schedule.prefs(service).getBoolean(FRESH,false);
+        boolean fresh=forceFresh || Schedule.prefs(service).getBoolean(FRESH,false);
         if(fresh)launcher.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
         service.startActivity(launcher);
         Log.i("CheckinLaunch",fresh?"企微 · 重建任务栈":"企微 · 恢复原任务");

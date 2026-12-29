@@ -77,7 +77,7 @@ public class MainActivity extends PanelActivity {
         super.onCreate(state);
         prefs=Schedule.prefs(this);
         setUpPanel();
-        text("AUTOCHECKIN    /    兼容版 1.12.1",12,GREEN,true);
+        text("AUTOCHECKIN    /    兼容版 1.13.0",12,GREEN,true);
         text("打卡助手",30,INK,true);
         next=text("",15,MUTED,false);
         section("自动打卡");
@@ -153,6 +153,7 @@ public class MainActivity extends PanelActivity {
             show();
         });
         section("定时任务");
+        text("定时失败后最多自动重试 2 次。每次先清空企微旧页面并核对今日统计，已打卡就停止。未保存的编辑可能丢失。",14,MUTED,false);
         text("系统可能显示下一次闹钟，助手不会响铃。闹钟晚到超过 "+CalendarPlan.GRACE_MINUTES+" 分钟或跨天会跳过。",14,MUTED,false);
         text("仅在确认解锁、班次和范围匹配时执行。编辑时会暂停已启用的计划。",14,MUTED,false);
         button("选择重复日期",false,v->{

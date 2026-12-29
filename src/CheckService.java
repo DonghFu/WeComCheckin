@@ -56,7 +56,11 @@ public final class CheckService extends AccessibilityService {
     }
     private void complete(Mail.Outcome outcome,String msg){
         stop();
-        Schedule.result(this,run,outcome,msg);
+        Schedule.recover(this,run,outcome,msg,false);
+    }
+    private void stopForVerification(){
+        stop();
+        Schedule.result(this,run,submitted?Mail.Outcome.UNKNOWN:Mail.Outcome.FAILED,"需要本人确认，已停止");
     }
     boolean locked(){
         KeyguardManager k=getSystemService(KeyguardManager.class);
@@ -82,7 +86,7 @@ public final class CheckService extends AccessibilityService {
         if(requested==0) {
             Schedule.prefs(c).edit().remove("m").remove("w").remove("a").apply();
             Schedule.status(c,"只读检查中，请手动切换到企业微信");
-        } else if(run.remote()){
+        } else if(run.remote() || run.automaticRetry()){
             // The retry already navigated to today's report. Relaunching WeCom here
             // can freeze the service and lose the exact screen that was verified.
             try{
@@ -115,6 +119,7 @@ public final class CheckService extends AccessibilityService {
             return;
         }
         WeComPage p=WeComPage.read(root);
+        if(direction!=0 && p.verification && !p.home()){stopForVerification();return;}
         if(pendingLaunch!=null && !p.home()){hint=WeComLaunch.WAITING;return;}
         pendingLaunch=null;
         wasHere=true;
@@ -138,7 +143,7 @@ public final class CheckService extends AccessibilityService {
             if(p.failed && p.attendance){
                 complete(Mail.Outcome.FAILED,"企微提示打卡失败，请核对记录");return;
             }
-            if(p.needsAttention){finish("需要本人核对结果，未息屏");return;}
+            if(p.needsAttention){finish("企微提示异常，未确认结果");return;}
             if(p.stats.daily || p.confirmedSince(priorResults,direction) ||
                 (p.attendance && p.statsTab!=null && System.currentTimeMillis()-run.clicked>4500)){
                 StatsSync.afterPunch(this,run);
@@ -161,7 +166,7 @@ public final class CheckService extends AccessibilityService {
         } else if(p.attendance) {
             if(p.completed){StatsSync.afterPunch(this,run);return;}
             if(p.waiting){finish("未到企微允许的打卡时间");return;}
-            if(p.needsAttention){finish("需要本人确认，已停止");return;}
+            if(p.needsAttention){finish("企微页面有提示，未点击");return;}
             if(p.ambiguous){finish("多个可选按钮，已停止");return;}
             if(p.disabled){hint=p.description();return;}
             hint=p.range?"当前按钮与时段不匹配":"未确认打卡范围";
